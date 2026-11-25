@@ -228,6 +228,13 @@ struct SimConfig {
     // line can be reweighted in analysis.  For EPC, γ singles and accidentals
     // from the target region; does not need a capture library.
     std::string gammaLines;
+    // --gamma-kill-escape R[:rt:ymin] (lnl_x17 EPC run, 2026-11-25): in --gamma-lines mode, kill the primary γ
+    // as soon as it leaves the target region (sphere r < R mm, or the beam-line cylinder sqrt(x²+z²) < rt at
+    // ymin < y < 0) without any interaction.  Such a γ makes no external conversion in the holder; its events
+    // (direct hits on the arms) are dropped, the event still counts in n_generated.  0 = off (analog).
+    double      gammaKillR_mm     = 0.0;
+    double      gammaKillTubeR_mm = 70.0;
+    double      gammaKillYmin_mm  = -700.0;
 
     // Bare slab (--slab Mat:mm; V1 thermal-scattering check): a disk of radius
     // 50 mm and the given thickness centred at the origin, normal to the beam,

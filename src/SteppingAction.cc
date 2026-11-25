@@ -59,6 +59,37 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
     // ⁸Be γ lines in the target, backing and chamber.
     if (fConfig.neutronMode || !fConfig.gammaLines.empty()) RecordConvPair(step);
 
+    // ── γ lines: the primary γ's first interaction (first_vol/proc/xyz) and, with --gamma-kill-escape,
+    // the kill of a γ that leaves the target region without interacting (lnl_x17 EPC run, 2026-11-25).
+    if (!fConfig.gammaLines.empty() && step->GetTrack()->GetTrackID() == 1) {
+        EventData& ed = fEventAction->GetEventData();
+        if (ed.first_proc.empty()) {
+            const G4VProcess* p = step->GetPostStepPoint()->GetProcessDefinedStep();
+            const bool transport = !p || p->GetProcessName().find("Transportation") != std::string::npos ||
+                                   p->GetProcessName() == "StepLimiter";
+            const G4ThreeVector fp = step->GetPostStepPoint()->GetPosition();
+            if (!transport) {
+                ed.first_proc = p->GetProcessName();
+                const G4VPhysicalVolume* fpv = step->GetPreStepPoint()->GetPhysicalVolume();
+                ed.first_vol = fpv ? fpv->GetLogicalVolume()->GetName() : "OutOfWorld";
+                ed.first_x = fp.x() / mm; ed.first_y = fp.y() / mm; ed.first_z = fp.z() / mm;
+            } else if (fConfig.gammaKillR_mm > 0) {
+                const double r = fp.mag() / mm;
+                const double rt = std::hypot(fp.x(), fp.z()) / mm;
+                const double y = fp.y() / mm;
+                const bool inside = r < fConfig.gammaKillR_mm ||
+                                    (rt < fConfig.gammaKillTubeR_mm && y < 0 && y > fConfig.gammaKillYmin_mm);
+                if (!inside) {
+                    step->GetTrack()->SetTrackStatus(fStopAndKill);
+                    ed.first_proc = "killed";
+                    ed.first_vol = "escaped";
+                    ed.first_x = fp.x() / mm; ed.first_y = fp.y() / mm; ed.first_z = fp.z() / mm;
+                    return;
+                }
+            }
+        }
+    }
+
     // ── Neutron terminal-interaction recording (neutron mode) ────────────
     // Record where the PRIMARY neutron track ENDS via a hadronic interaction:
     // volume, position, and process name.  NOTE: ³He(n,p)t is filed under

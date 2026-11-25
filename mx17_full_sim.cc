@@ -17,6 +17,8 @@
 #include <iostream>
 #include <string>
 #include <ctime>
+#include <sstream>
+#include <vector>
 #include <algorithm>
 
 static void PrintUsage() {
@@ -111,6 +113,9 @@ static void PrintUsage() {
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
               << "                   (event_type 3, inv_mass = Eγ)\n"
+              << "  --gamma-kill-escape <R_mm[:rtube_mm:ymin_mm]>  with --gamma-lines: kill the primary γ when it\n"
+              << "                   leaves the target region (r < R, or the beam-line cylinder) uninteracted\n"
+              << "                   (external-conversion runs; default tube 70 mm, ymin -700 mm)\n"
               << "  --big-plastic <u_cm> <v_cm> <t_cm>  one plastic slab per arm (trigger study)\n"
               << "  --no-ls          omit the LS vessels\n"
               << "  --arm-phi p0,p1,p2,p3  rotate each arm about the beam axis [deg]\n"
@@ -298,6 +303,13 @@ int main(int argc, char** argv) {
         else if (a == "--spot-sigma"  && i+1<argc) config.liSpotSigma_mm = std::stod(argv[++i]);
         else if (a == "--target-y"    && i+1<argc) config.liTargetY_mm   = std::stod(argv[++i]);
         else if (a == "--gamma-lines" && i+1<argc) config.gammaLines = argv[++i];
+        else if (a == "--gamma-kill-escape" && i+1<argc) {
+            std::stringstream ks(argv[++i]); std::string f; std::vector<double> v;
+            while (std::getline(ks, f, ':')) v.push_back(std::stod(f));
+            if (v.size() >= 1) config.gammaKillR_mm = v[0];
+            if (v.size() >= 2) config.gammaKillTubeR_mm = v[1];
+            if (v.size() >= 3) config.gammaKillYmin_mm = v[2];
+        }
         else if (a == "--shape"       && i+1<argc) config.liShape    = argv[++i];
         else if (a == "--dome"        && i+1<argc) config.liDome     = argv[++i];
         else if (a == "--ogive"       && i+1<argc) config.liOgive    = argv[++i];
@@ -370,7 +382,10 @@ int main(int argc, char** argv) {
                   << "  Flux     : " << config.neutronFluxFile << "\n"
                   << "  Profile  : " << config.neutronProfileFile << "\n";
     else if (!config.gammaLines.empty())
-        std::cout << "  Mode     : gamma lines " << config.gammaLines << "\n";
+        std::cout << "  Mode     : gamma lines " << config.gammaLines
+                  << (config.gammaKillR_mm > 0 ? "  (kill escaping uninteracted gamma: R " +
+                      std::to_string(config.gammaKillR_mm) + " mm, tube " + std::to_string(config.gammaKillTubeR_mm) +
+                      " mm, ymin " + std::to_string(config.gammaKillYmin_mm) + " mm)" : std::string()) << "\n";
     else if (config.gammaSourceMode)
         std::cout << "  Mode     : gamma-source (biased wall background)\n"
                   << "  Library  : " << config.captureLibFile << "\n";
