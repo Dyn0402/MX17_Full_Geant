@@ -28,6 +28,7 @@ const std::vector<Mixture>& Mixtures() {
         {"HeEth", {{"He", 0.965}, {"C2H6", 0.035}}},
         {"ArCO2", {{"Ar", 0.70}, {"CO2", 0.30}}},
         {"ArIso", {{"Ar", 0.95}, {"iC4H10", 0.05}}},
+        {"ArIso9010", {{"Ar", 0.90}, {"iC4H10", 0.10}}},   // n_TOF 2026 chambers
         {"NeIso", {{"Ne", 0.95}, {"iC4H10", 0.05}}},
         {"NeCF4", {{"Ne", 0.90}, {"CF4", 0.10}}},
         {"ArCF4Iso", {{"Ar", 0.88}, {"CF4", 0.10}, {"iC4H10", 0.02}}},

@@ -5,6 +5,7 @@
 // Merge files with: hadd merged.root x17_output_t*.root
 
 #include "RunAction.hh"
+#include "FlashScorer.hh"
 #include "G4Run.hh"
 #include "G4Threading.hh"
 #include "G4SystemOfUnits.hh"
@@ -75,6 +76,7 @@ struct RunAction::Impl {
     std::ofstream hitFile;
     std::ofstream evtFile;
 #endif
+    std::unique_ptr<FlashScorer> flash;     // --flash-source reduction
 };
 
 RunAction::RunAction(const SimConfig& cfg, bool isMaster)
@@ -184,6 +186,12 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->convTree->Branch("openingAngle", &fImpl->c_openingAngle);
     fImpl->convTree->Branch("gamma_trackID", &fImpl->c_gamma_trackID);
 
+    if (fConfig.flashMode) {
+        fImpl->rootFile->cd();
+        fImpl->flash = std::make_unique<FlashScorer>(fConfig);
+        fImpl->flash->Book();
+    }
+
     G4cout << "RunAction: Opened " << fname << G4endl;
 
 #else
@@ -206,6 +214,7 @@ void RunAction::EndOfRunAction(const G4Run* run) {
     if (!fIsMaster) {
 #ifdef USE_ROOT
         if (fImpl->rootFile) {
+            if (fImpl->flash) { fImpl->rootFile->cd(); fImpl->flash->Finish(fTotalEvents); }
             fImpl->rootFile->Write();
             fImpl->rootFile->Close();
             delete fImpl->rootFile;
@@ -244,6 +253,12 @@ void RunAction::RecordEvent(const EventData& data) {
 
 #ifdef USE_ROOT
     if (!fImpl->evtTree) return;
+
+    // Flash sources: in-memory reduction; the step-level trees only on request
+    if (fImpl->flash) {
+        fImpl->flash->Fill(data);
+        if (!fConfig.flashKeepHits) return;
+    }
 
     // EventTree
     fImpl->e_eventID      = data.eventID;

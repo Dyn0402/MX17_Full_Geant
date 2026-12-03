@@ -1,0 +1,65 @@
+#pragma once
+// FlashScorer.hh — in-run reduction for the gamma-flash response sources
+// (--flash-source).  The step-level HitTree of a flash run would be enormous
+// (a halo muon runs 36 cm along the drift gas: ~3600 steps), so each event is
+// reduced in memory and written as:
+//   FlashEvt    one row per event with any deposit: energy [eV] per arm in
+//               drift gas, amp gas, SiPM wall, plastics (L+R), liquid; drift gas
+//               split into six time windows of t_rel.
+//   FlashGroup  one row per (event, arm, volume, particle, origin_vol,
+//               origin_proc): summed edep, edep with t_rel < 10 ns, steps.
+//   FlashRun    one row per worker: source, normalisation, events thrown.
+//   histograms  per arm, drift gas, edep-weighted [eV]: u, v (1 cm), w (1 mm),
+//               t_rel (linear and log); strip bands 1.56 mm in v (full u) and
+//               in u (full v): Σq, Σq² over events, q in electrons (edep / W).
+// t_rel = global time − tRef, tRef = time an unscattered photon from the
+// source plane reaches the capsule height (y = 0) / the sphere centre.
+// Deposits with global time ≥ flashTimeCut_ns are dropped.
+
+#include "SimConfig.hh"
+#include "EventData.hh"
+#include <array>
+#include <vector>
+#include <string>
+
+#ifdef USE_ROOT
+class TTree;
+class TH1D;
+#endif
+
+class FlashScorer {
+public:
+    explicit FlashScorer(const SimConfig& cfg);
+    void Book();                       // call with the output TFile as gDirectory
+    void Fill(const EventData& data);
+    void Finish(long nEvents);         // fills FlashRun (histograms/trees are written by the file)
+
+    static constexpr int    kNBand   = 272;      // 1.56 mm bands over ±212.16 mm
+    static constexpr double kBandW   = 1.56;     // mm
+    static constexpr double kW_eV    = 26.0;     // W value for q in electrons
+    static constexpr int    kNTWin   = 6;        // t_rel windows (ns): <10, <100, <1e3, <1e4, <1e6, <cut
+
+private:
+    const SimConfig& fConfig;
+    double fTRef_ns = 0.0;
+    double fArea_cm2 = 0.0;
+#ifdef USE_ROOT
+    TTree* fEvt = nullptr;
+    TTree* fGrp = nullptr;
+    TTree* fRun = nullptr;
+    std::array<TH1D*, 4> hU{}, hV{}, hW{}, hTlin{}, hTlog{};
+    std::array<TH1D*, 4> hBandVq{}, hBandVq2{}, hBandUq{}, hBandUq2{};
+    std::array<TH1D*, 4> hBandVn{}, hBandUn{};   // events with q > 0 in the band
+
+    // FlashEvt branches
+    int    b_eventID = 0;
+    double b_drift[4]{}, b_amp[4]{}, b_sipm[4]{}, b_back[4]{}, b_liq[4]{};
+    double b_driftT[4][kNTWin]{};
+    // FlashGroup branches
+    int    g_eventID = 0, g_arm = 0, g_det = 0, g_n = 0;
+    char   g_particle[32]{}, g_ovol[32]{}, g_oproc[32]{};
+    double g_edep = 0, g_edepPrompt = 0, g_tmin = 0;
+#endif
+    // per-event band scratch
+    std::array<std::vector<double>, 4> fQv, fQu;
+};

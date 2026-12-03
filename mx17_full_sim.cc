@@ -18,6 +18,7 @@
 #include <string>
 #include <ctime>
 #include <algorithm>
+#include <cmath>
 
 static void PrintUsage() {
     std::cerr << "Usage: mx17_full_sim [options] [macro_file]\n"
@@ -107,6 +108,20 @@ static void PrintUsage() {
               << "  --big-plastic <u_cm> <v_cm> <t_cm>  one plastic slab per arm (trigger study)\n"
               << "  --no-ls          omit the LS vessels\n"
               << "  --sipm-readout <N> <shift>  instrumented SiPM bars (default 16 1; all: 20 0)\n"
+              << "\n  Gamma-flash response sources (nTof_x17/ntof_gamma_flash/g4/FINDINGS.md):\n"
+              << "  --flash-source <particle> <T_MeV> <beam|halo|iso>\n"
+              << "                   one mono-energetic particle per event (event_type 5);\n"
+              << "                   output = FlashEvt / FlashGroup / FlashRun + histograms\n"
+              << "  --flash-y0 <mm>  start plane for beam/halo (default -650)\n"
+              << "  --flash-profile <file>  EAR2 2D profile table for the beam footprint\n"
+              << "                   (sampled at --gun-y-cm, back-projected to y0); without it\n"
+              << "                   a flat disk to 9.69 mm falling to 0 at 19.38 mm (r50 10.5)\n"
+              << "  --flash-beam-disk <A_mm> <B_mm>  the analytic disk instead\n"
+              << "  --flash-halo <half_mm> <hole_mm>  halo square half side / hole (600 30)\n"
+              << "  --flash-iso-r <mm>  iso sphere radius (default 1000)\n"
+              << "  --flash-tcut <ns>  drop deposits and kill tracks after this time (1e8)\n"
+              << "  --keep-hits      also write the step-level HitTree / EventTree\n"
+              << "  --target none    no target at the origin (air)\n"
               << "  -h               Print this help\n";
 }
 
@@ -207,6 +222,28 @@ int main(int argc, char** argv) {
             config.sipm_readout_shift_bars = std::stoi(argv[++i]);
         }
         else if (a == "--cosmic") config.cosmic = true;
+        else if (a == "--flash-source" && i+3<argc) {
+            config.flashMode     = true;
+            config.flashParticle = argv[++i];
+            config.flashE_MeV    = std::stod(argv[++i]);
+            config.flashGeom     = argv[++i];
+            if (config.flashGeom != "beam" && config.flashGeom != "halo" && config.flashGeom != "iso") {
+                std::cerr << "--flash-source geometry must be beam, halo or iso\n"; return 1;
+            }
+        }
+        else if (a == "--flash-y0" && i+1<argc)      config.flashY0_mm = std::stod(argv[++i]);
+        else if (a == "--flash-profile" && i+1<argc) config.flashProfileFile = argv[++i];
+        else if (a == "--flash-beam-disk" && i+2<argc) {
+            config.flashBeamA_mm = std::stod(argv[++i]);
+            config.flashBeamB_mm = std::stod(argv[++i]);
+        }
+        else if (a == "--flash-halo" && i+2<argc) {
+            config.flashHaloHalf_mm = std::stod(argv[++i]);
+            config.flashHaloHole_mm = std::stod(argv[++i]);
+        }
+        else if (a == "--flash-iso-r" && i+1<argc)  config.flashIsoR_mm = std::stod(argv[++i]);
+        else if (a == "--flash-tcut" && i+1<argc)   config.flashTimeCut_ns = std::stod(argv[++i]);
+        else if (a == "--keep-hits")                config.flashKeepHits = true;
         else if (a == "--ts")    config.thermalScattering = 1;
         else if (a == "--no-ts") config.thermalScattering = 0;
         else if (a == "--target" && i+1<argc) {
@@ -214,6 +251,7 @@ int main(int argc, char** argv) {
             if      (t == "cell")    config.cellTarget = true;
             else if (t == "capsule") config.cellTarget = false;
             else if (t == "li")      config.liTarget   = true;
+            else if (t == "none")    config.noTarget   = true;
             else { std::cerr << "Unknown target: " << t << "\n"; return 1; }
         }
         else if (a == "--cell-pressure" && i+1<argc) config.cellPressure_bar = std::stod(argv[++i]);
@@ -307,7 +345,29 @@ int main(int argc, char** argv) {
         std::cerr << "--target li is for pairs, --gamma-lines, --single or --cosmic, not neutron beams\n";
         return 1;
     }
-    if (config.cosmic) {
+    if (config.noTarget)
+        std::cout << "  Target   : NONE (air at the origin)\n";
+    if (config.flashMode) {
+        config.flashWorldHalf_mm = std::max({config.flashWorldHalf_mm,
+            config.flashIsoR_mm + 50.0, std::fabs(config.flashY0_mm) + 50.0,
+            config.flashHaloHalf_mm + 50.0});
+        std::cout << "  Mode     : flash source " << config.flashParticle << " T="
+                  << config.flashE_MeV << " MeV, " << config.flashGeom;
+        if (config.flashGeom == "beam")
+            std::cout << " from y0=" << config.flashY0_mm << " mm, footprint "
+                      << (config.flashProfileFile.empty()
+                          ? "flat disk " + std::to_string(config.flashBeamA_mm) + "/"
+                            + std::to_string(config.flashBeamB_mm) + " mm"
+                          : "table " + config.flashProfileFile);
+        else if (config.flashGeom == "halo")
+            std::cout << " from y0=" << config.flashY0_mm << " mm, |x|,|z|<="
+                      << config.flashHaloHalf_mm << " mm, hole r<" << config.flashHaloHole_mm << " mm";
+        else
+            std::cout << " sphere R=" << config.flashIsoR_mm << " mm";
+        std::cout << "; world half " << config.flashWorldHalf_mm << " mm; t cut "
+                  << config.flashTimeCut_ns << " ns" << (config.flashKeepHits ? "; +HitTree" : "") << "\n";
+    }
+    else if (config.cosmic) {
         const double A_cm2 = config.cosmicPlane_mm * config.cosmicPlane_mm / 100.0;
         std::cout << "  Mode     : cosmic muons, plane " << config.cosmicPlane_mm << " mm at "
                   << config.cosmicHeight_mm << " mm along +" << config.illVerticalAxis

@@ -70,7 +70,10 @@ void X17PrimaryGenerator::GeneratePrimaries(G4Event* event) {
     // without depending on a cross-action pointer (fragile in Geant4 MT).
     auto* info = new EventTypeInfo();
 
-    if (fConfig.cosmic) {
+    if (fConfig.flashMode) {
+        info->event_type   = 5;
+        info->inv_mass_MeV = GenerateFlash(event);     // kinetic energy [MeV]
+    } else if (fConfig.cosmic) {
         info->event_type   = 4;
         info->inv_mass_MeV = GenerateCosmic(event);    // p [GeV/c] in the inv_mass slot
     } else if (fConfig.illBeam) {
@@ -421,6 +424,7 @@ struct BeamData {
 };
 BeamData      gBeam;
 std::once_flag gBeamOnce;
+void LoadProfileTable(const std::string& file);
 
 void LoadBeamData(const SimConfig& cfg) {
     // ── flux ──────────────────────────────────────────────────────────────
@@ -462,11 +466,23 @@ void LoadBeamData(const SimConfig& cfg) {
     }
     for (auto& c : gBeam.eCdf) c /= cum;
 
-    // ── 2D profile table ─────────────────────────────────────────────────
-    TFile fp(cfg.neutronProfileFile.c_str(), "READ");
+    LoadProfileTable(cfg.neutronProfileFile);
+    if (gBeam.bands.empty()) return;
+    gBeam.ok = true;
+    G4cout << "X17PrimaryGenerator: beam data loaded — "
+           << gBeam.eCdf.size() << " flux bins in ["
+           << cfg.neutronEmin_eV << ", " << cfg.neutronEmax_eV << "] eV"
+           << (lethargic ? " (phase-4 lethargy flux)" : "") << ", "
+           << gBeam.bands.size() << " 2D profile bands; beam centre ("
+           << cfg.neutronBeamX_mm << ", " << cfg.neutronBeamZ_mm << ") mm" << G4endl;
+}
+
+// The energy-banded 2D profile table (also used by --flash-source beam).
+void LoadProfileTable(const std::string& file) {
+    TFile fp(file.c_str(), "READ");
     if (fp.IsZombie()) {
         G4Exception("X17PrimaryGenerator", "BeamData", FatalException,
-                    ("Cannot open profile file: " + cfg.neutronProfileFile).c_str());
+                    ("Cannot open profile file: " + file).c_str());
         return;
     }
     if (fp.Get("Lambda2D")) {
@@ -512,19 +528,39 @@ void LoadBeamData(const SimConfig& cfg) {
         gBeam.bands.push_back(std::move(B));
     }
     fp.Close();
-    if (gBeam.bands.empty()) {
+    if (gBeam.bands.empty())
         G4Exception("X17PrimaryGenerator", "BeamData", FatalException,
                     "Profile file has no populated bands");
-        return;
-    }
-    gBeam.ok = true;
-    G4cout << "X17PrimaryGenerator: beam data loaded — "
-           << gBeam.eCdf.size() << " flux bins in ["
-           << cfg.neutronEmin_eV << ", " << cfg.neutronEmax_eV << "] eV"
-           << (lethargic ? " (phase-4 lethargy flux)" : "") << ", "
-           << gBeam.bands.size() << " 2D profile bands; beam centre ("
-           << cfg.neutronBeamX_mm << ", " << cfg.neutronBeamZ_mm << ") mm" << G4endl;
 }
+
+// Transverse position [mm, about the beam axis] and ray slopes (dx/dy, dz/dy)
+// at the profile-table plane for a particle of energy E_eV.
+void SampleProfile(double E_eV, double& x_mm, double& z_mm, double& ax, double& az) {
+    // ── band: the one containing E, else the nearest in log E ───────────
+    size_t kb = 0;
+    double best = 1e99;
+    for (size_t k = 0; k < gBeam.bands.size(); ++k) {
+        const auto& B = gBeam.bands[k];
+        if (E_eV >= B.eLo && E_eV < B.eHi) { kb = k; break; }
+        const double d = std::fabs(std::log(E_eV / std::sqrt(B.eLo * B.eHi)));
+        if (d < best) { best = d; kb = k; }
+    }
+    const auto& B = gBeam.bands[kb];
+
+    // ── position: a cell from the 2D CDF, uniform inside it ─────────────
+    const size_t nz = gBeam.zEdges.size() - 1;
+    const auto cit = std::lower_bound(B.cdf.begin(), B.cdf.end(), G4UniformRand());
+    size_t cell = static_cast<size_t>(cit - B.cdf.begin());
+    if (cell >= B.cdf.size()) cell = B.cdf.size() - 1;
+    const size_t ix = cell / nz, iz = cell % nz;
+    x_mm = gBeam.xEdges[ix] + G4UniformRand() * (gBeam.xEdges[ix + 1] - gBeam.xEdges[ix]);
+    z_mm = gBeam.zEdges[iz] + G4UniformRand() * (gBeam.zEdges[iz + 1] - gBeam.zEdges[iz]);
+
+    // ── direction: the collimated cone plus the local spread ────────────
+    ax = B.slope * x_mm + B.spread * G4RandGauss::shoot();
+    az = B.slope * z_mm + B.spread * G4RandGauss::shoot();
+}
+std::once_flag gProfileOnce;
 }   // namespace
 #endif  // USE_ROOT
 
@@ -544,29 +580,8 @@ G4double X17PrimaryGenerator::GenerateNeutron(G4Event* event) {
     const double lo = gBeam.eLo[idx], hi = gBeam.eHi[idx];
     const double E_eV = lo * std::pow(hi / lo, G4UniformRand());
 
-    // ── band: the one containing E, else the nearest in log E ───────────
-    size_t kb = 0;
-    double best = 1e99;
-    for (size_t k = 0; k < gBeam.bands.size(); ++k) {
-        const auto& B = gBeam.bands[k];
-        if (E_eV >= B.eLo && E_eV < B.eHi) { kb = k; break; }
-        const double d = std::fabs(std::log(E_eV / std::sqrt(B.eLo * B.eHi)));
-        if (d < best) { best = d; kb = k; }
-    }
-    const auto& B = gBeam.bands[kb];
-
-    // ── position: a cell from the 2D CDF, uniform inside it ─────────────
-    const size_t nz = gBeam.zEdges.size() - 1;
-    const auto cit = std::lower_bound(B.cdf.begin(), B.cdf.end(), G4UniformRand());
-    size_t cell = static_cast<size_t>(cit - B.cdf.begin());
-    if (cell >= B.cdf.size()) cell = B.cdf.size() - 1;
-    const size_t ix = cell / nz, iz = cell % nz;
-    const double x_mm = gBeam.xEdges[ix] + G4UniformRand() * (gBeam.xEdges[ix + 1] - gBeam.xEdges[ix]);
-    const double z_mm = gBeam.zEdges[iz] + G4UniformRand() * (gBeam.zEdges[iz + 1] - gBeam.zEdges[iz]);
-
-    // ── direction: the collimated cone plus the local spread ────────────
-    const double ax = B.slope * x_mm + B.spread * G4RandGauss::shoot();
-    const double az = B.slope * z_mm + B.spread * G4RandGauss::shoot();
+    double x_mm, z_mm, ax, az;
+    SampleProfile(E_eV, x_mm, z_mm, ax, az);
 
     const G4ThreeVector pos((x_mm + fConfig.neutronBeamX_mm) * mm,
                             fConfig.neutronGunY_cm * cm,
@@ -579,6 +594,82 @@ G4double X17PrimaryGenerator::GenerateNeutron(G4Event* event) {
     fGun->GeneratePrimaryVertex(event);
     return E_eV;
 #endif
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Gamma-flash response sources (--flash-source; event_type = 5).  One
+// mono-energetic particle per event; see SimConfig.hh for the geometries and
+// the normalisation.  Returns the kinetic energy [MeV].
+G4double X17PrimaryGenerator::GenerateFlash(G4Event* event) {
+    const auto& c = fConfig;
+    G4ParticleDefinition* pd = G4ParticleTable::GetParticleTable()->FindParticle(c.flashParticle);
+    if (!pd) {
+        G4Exception("X17PrimaryGenerator", "FlashSource", FatalException,
+                    ("Unknown particle: " + c.flashParticle).c_str());
+        return 0.0;
+    }
+    G4ThreeVector pos, dir;
+    if (c.flashGeom == "beam") {
+        double x = 0, z = 0, ax = 0, az = 0;
+        if (!c.flashProfileFile.empty()) {
+#ifdef USE_ROOT
+            std::call_once(gProfileOnce, [&c] {
+                LoadProfileTable(c.flashProfileFile);
+                G4cout << "X17PrimaryGenerator: flash beam profile table " << c.flashProfileFile
+                       << " (" << gBeam.bands.size() << " bands) at y = "
+                       << c.neutronGunY_cm << " cm, back-projected to y0 = "
+                       << c.flashY0_mm << " mm" << G4endl;
+            });
+            // band by kinetic energy (the profile is almost energy independent)
+            SampleProfile(std::min(c.flashE_MeV * 1e6, 9.99e8), x, z, ax, az);
+            const double dy = c.flashY0_mm - c.neutronGunY_cm * 10.0;   // back along the ray
+            x += ax * dy;
+            z += az * dy;
+#else
+            G4Exception("X17PrimaryGenerator", "FlashSource", FatalException,
+                        "--flash-profile needs ROOT");
+#endif
+        } else {   // flat to A, linear to 0 at B (rejection in the square)
+            const double A = c.flashBeamA_mm, B = c.flashBeamB_mm;
+            while (true) {
+                x = B * (2 * G4UniformRand() - 1);
+                z = B * (2 * G4UniformRand() - 1);
+                const double r = std::hypot(x, z);
+                if (r >= B) continue;
+                const double f = (r <= A) ? 1.0 : (B - r) / (B - A);
+                if (G4UniformRand() < f) break;
+            }
+        }
+        pos = G4ThreeVector((x + c.neutronBeamX_mm) * mm, c.flashY0_mm * mm,
+                            (z + c.neutronBeamZ_mm) * mm);
+        dir = G4ThreeVector(ax, 1.0, az).unit();
+    } else if (c.flashGeom == "halo") {
+        const double H = c.flashHaloHalf_mm, h = c.flashHaloHole_mm;
+        double x, z;
+        do {
+            x = H * (2 * G4UniformRand() - 1);
+            z = H * (2 * G4UniformRand() - 1);
+        } while (x * x + z * z < h * h);
+        pos = G4ThreeVector(x * mm, c.flashY0_mm * mm, z * mm);
+        dir = G4ThreeVector(0, 1, 0);
+    } else if (c.flashGeom == "iso") {
+        // uniform point on the sphere, cosine-law direction about the inward normal
+        const G4ThreeVector n = IsotropicDirection();
+        pos = c.flashIsoR_mm * mm * n;
+        const double ct = std::sqrt(G4UniformRand()), st = std::sqrt(1 - ct * ct);
+        const double ph = CLHEP::twopi * G4UniformRand();
+        const G4ThreeVector e1 = n.orthogonal().unit(), e2 = n.cross(e1);
+        dir = (-ct * n + st * (std::cos(ph) * e1 + std::sin(ph) * e2)).unit();
+    } else {
+        G4Exception("X17PrimaryGenerator", "FlashSource", FatalException,
+                    ("Unknown flash geometry: " + c.flashGeom).c_str());
+    }
+    fGun->SetParticleDefinition(pd);
+    fGun->SetParticlePosition(pos);
+    fGun->SetParticleMomentumDirection(dir);
+    fGun->SetParticleEnergy(c.flashE_MeV * MeV);
+    fGun->GeneratePrimaryVertex(event);
+    return c.flashE_MeV;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

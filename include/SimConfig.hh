@@ -102,6 +102,40 @@ struct SimConfig {
     double      cosmicPlane_mm  = 3000.0;
     double      cosmicHeight_mm = 1500.0;
 
+    // ── Gamma-flash response sources (--flash-source; event_type = 5) ─────────
+    // One mono-energetic particle per event, for the response of the chambers
+    // to the n_TOF prompt flash (nTof_x17/ntof_gamma_flash/g4/FINDINGS.md):
+    //   beam  along +Y from y = flashY0_mm, transverse position (and cone
+    //         divergence) from the EAR2 2D profile table (flashProfileFile,
+    //         sampled at the table plane neutronGunY_cm and back-projected to
+    //         y0); without a table, a flat disk to flashBeamA_mm falling
+    //         linearly to 0 at flashBeamB_mm (r50 ≈ 10.5 mm by default).
+    //   halo  along +Y from y = flashY0_mm, uniform over |x|,|z| ≤ flashHaloHalf_mm
+    //         minus a hole r < flashHaloHole_mm.  Fluence per source particle =
+    //         1 / area (area written to the FlashRun tree).
+    //   iso   isotropic field: uniform on a sphere of radius flashIsoR_mm about
+    //         the origin, cosine-law inward.  Fluence inside = N / (π R²).
+    // Output: per-event and per-group reductions plus histograms (FlashScorer);
+    // the step-level HitTree only with flashKeepHits.  Tracks are killed once
+    // their global time passes flashTimeCut_ns.
+    bool        flashMode        = false;
+    std::string flashParticle    = "gamma";
+    double      flashE_MeV       = 1.0;    // kinetic energy
+    std::string flashGeom        = "beam"; // beam | halo | iso
+    double      flashY0_mm       = -650.0;
+    double      flashHaloHalf_mm = 600.0;
+    double      flashHaloHole_mm = 30.0;
+    double      flashIsoR_mm     = 1000.0;
+    double      flashBeamA_mm    = 9.69;   // analytic beam: flat to A, linear to 0 at B
+    double      flashBeamB_mm    = 19.38;  // (A = B/2 = 9.69 mm gives r50 = 10.5 mm)
+    std::string flashProfileFile;          // EAR2 2D profile table (optional)
+    bool        flashKeepHits    = false;
+    double      flashTimeCut_ns  = 1e8;
+    double      flashWorldHalf_mm = 1100.0;
+
+    // ── No target (--target none): air only at the origin ──────────────────
+    bool        noTarget         = false;
+
     // ── Thermal scattering S(α,β) for solids (G4ThermalNeutrons) ──────────────
     // −1 = auto (on with --beam ill / --target cell, off otherwise, so n_TOF
     // runs are unchanged); 0 = off; 1 = on.  Uses the G4NDL TS tables for the

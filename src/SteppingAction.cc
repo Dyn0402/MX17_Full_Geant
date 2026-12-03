@@ -48,6 +48,14 @@ SteppingAction::SteppingAction(const SimConfig& cfg, EventAction* eventAction,
       fEventAction(eventAction), fArmAxes(armAxes) {}
 
 void SteppingAction::UserSteppingAction(const G4Step* step) {
+    // ── Flash sources: nothing after the time cut is scored, so stop
+    //    tracking it (radioactive-decay products, slow thermal neutrons).
+    if (fConfig.flashMode &&
+        step->GetPreStepPoint()->GetGlobalTime() >= fConfig.flashTimeCut_ns * ns) {
+        step->GetTrack()->SetTrackStatus(fStopAndKill);
+        return;
+    }
+
     // ── Trajectory dump for event displays (--trajdump) ──────────────────
     if (fConfig.trajDump) DumpTrajectoryStep(step);
 

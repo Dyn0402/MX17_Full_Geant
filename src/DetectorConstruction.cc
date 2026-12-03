@@ -331,6 +331,10 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         worldHalfXZ = std::max(worldHalfXZ, need);
         worldHalfY  = std::max(worldHalfY,  need);
     }
+    if (fConfig.flashMode) {   // the flash source planes / sphere must sit inside the world
+        worldHalfXZ = std::max(worldHalfXZ, fConfig.flashWorldHalf_mm * mm);
+        worldHalfY  = std::max(worldHalfY,  fConfig.flashWorldHalf_mm * mm);
+    }
     auto* worldBox = new G4Box("World", worldHalfXZ, worldHalfY, worldHalfXZ);
     auto* worldLV  = new G4LogicalVolume(worldBox, matAir, "World");
     fWorldLV = worldLV;
@@ -365,6 +369,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         BuildLiTarget(worldLV);
     } else if (!fConfig.slab.empty()) {
         BuildSlab(worldLV);
+    } else if (fConfig.noTarget) {
+        G4cout << "\n=== X17 Full-Experiment Geometry ===\n  NO TARGET (air at the origin)" << G4endl;
     } else {
     auto* capRot = new G4RotationMatrix();
     capRot->rotateX(+90.*deg);   // nose-first: local +z (valve) → world +y
