@@ -112,6 +112,10 @@ static void PrintUsage() {
               << "  --flash-source <particle> <T_MeV> <beam|halo|iso>\n"
               << "                   one mono-energetic particle per event (event_type 5);\n"
               << "                   output = FlashEvt / FlashGroup / FlashRun + histograms\n"
+              << "  --flash-ps <file>  hall phase space (hall_ps_convert.py), one record per event,\n"
+              << "      random azimuth, record weight in every histogram (FlashEvt.ps_w)\n"
+              << "  --flash-ps-range <first> <last>  record range cycled by event ID\n"
+              << "  --flash-ps-h0 <cm>  hall height mapped to y = 0 (default 1950)\n"
               << "  --flash-y0 <mm>  start plane for beam/halo (default -650)\n"
               << "  --flash-profile <file>  EAR2 2D profile table for the beam footprint\n"
               << "                   (sampled at --gun-y-cm, back-projected to y0); without it\n"
@@ -231,6 +235,17 @@ int main(int argc, char** argv) {
                 std::cerr << "--flash-source geometry must be beam, halo or iso\n"; return 1;
             }
         }
+        else if (a == "--flash-ps" && i+1<argc) {
+            config.flashMode     = true;
+            config.flashGeom     = "ps";
+            config.flashParticle = "ps";
+            config.flashPSFile   = argv[++i];
+        }
+        else if (a == "--flash-ps-range" && i+2<argc) {
+            config.flashPSFirst = std::stol(argv[++i]);
+            config.flashPSLast  = std::stol(argv[++i]);
+        }
+        else if (a == "--flash-ps-h0" && i+1<argc)  config.flashPSH0_cm = std::stod(argv[++i]);
         else if (a == "--flash-y0" && i+1<argc)      config.flashY0_mm = std::stod(argv[++i]);
         else if (a == "--flash-profile" && i+1<argc) config.flashProfileFile = argv[++i];
         else if (a == "--flash-beam-disk" && i+2<argc) {
@@ -351,6 +366,11 @@ int main(int argc, char** argv) {
         config.flashWorldHalf_mm = std::max({config.flashWorldHalf_mm,
             config.flashIsoR_mm + 50.0, std::fabs(config.flashY0_mm) + 50.0,
             config.flashHaloHalf_mm + 50.0});
+        if (config.flashGeom == "ps")
+            std::cout << "  Mode     : hall phase space " << config.flashPSFile << " records "
+                      << config.flashPSFirst << ".." << config.flashPSLast << " h0="
+                      << config.flashPSH0_cm << " cm";
+        else {
         std::cout << "  Mode     : flash source " << config.flashParticle << " T="
                   << config.flashE_MeV << " MeV, " << config.flashGeom;
         if (config.flashGeom == "beam")
@@ -364,6 +384,7 @@ int main(int argc, char** argv) {
                       << config.flashHaloHalf_mm << " mm, hole r<" << config.flashHaloHole_mm << " mm";
         else
             std::cout << " sphere R=" << config.flashIsoR_mm << " mm";
+        }
         std::cout << "; world half " << config.flashWorldHalf_mm << " mm; t cut "
                   << config.flashTimeCut_ns << " ns" << (config.flashKeepHits ? "; +HitTree" : "") << "\n";
     }

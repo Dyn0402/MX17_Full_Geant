@@ -55,6 +55,17 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
         step->GetTrack()->SetTrackStatus(fStopAndKill);
         return;
     }
+    // Hall phase space: a track leaving the station cylinder is killed; if it
+    // re-enters in the hall model, that entry is a record of its own.
+    if (fConfig.flashMode && fConfig.flashGeom == "ps") {
+        const G4ThreeVector& p = step->GetPostStepPoint()->GetPosition();
+        if (std::fabs(p.y()) > (fConfig.flashPSHalfY_mm + 0.5) * mm ||
+            p.x() * p.x() + p.z() * p.z() >
+                std::pow((fConfig.flashPSRmax_mm + 0.5) * mm, 2)) {
+            step->GetTrack()->SetTrackStatus(fStopAndKill);
+            return;
+        }
+    }
 
     // ── Trajectory dump for event displays (--trajdump) ──────────────────
     if (fConfig.trajDump) DumpTrajectoryStep(step);

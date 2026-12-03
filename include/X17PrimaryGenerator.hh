@@ -33,6 +33,7 @@ private:
     G4double GenerateCosmic(G4Event* event);      // cosmic μ±, returns p [GeV/c]
     G4double GenerateGammaLines(G4Event* event);  // --gamma-lines γ, returns Eγ [MeV]
     G4double GenerateFlash(G4Event* event);       // --flash-source, returns T [MeV]
+    G4double GenerateFlashPS(G4Event* event, PsInfo& info);   // --flash-ps, returns T [MeV]
 
     const SimConfig&          fConfig;
     std::unique_ptr<G4ParticleGun> fGun;

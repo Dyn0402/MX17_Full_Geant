@@ -132,6 +132,20 @@ struct SimConfig {
     bool        flashKeepHits    = false;
     double      flashTimeCut_ns  = 1e8;
     double      flashWorldHalf_mm = 1100.0;
+    // Hall phase space (--flash-ps <file>; flashGeom = "ps"): one record per
+    // event, records first..last-1 cycled by eventID.  Each record is a particle
+    // entering the station cylinder (r < flashPSRmax_mm about the beam axis,
+    // |y| < flashPSHalfY_mm about the capsule height) in the hall model; it
+    // starts on that surface, rotated by a random azimuth about +Y, at global
+    // time t_hall - flashPSH0_cm / c (0 = a prompt photon reaching y = 0), and
+    // carries its per-pulse weight into every FlashScorer histogram.  Tracks
+    // leaving the cylinder are killed (re-entries are records of their own).
+    std::string flashPSFile;
+    long        flashPSFirst     = 0;
+    long        flashPSLast      = -1;     // -1 = to the end
+    double      flashPSH0_cm     = 1950.0; // hall height mapped to sim y = 0
+    double      flashPSRmax_mm   = 700.0;
+    double      flashPSHalfY_mm  = 600.0;
 
     // ── No target (--target none): air only at the origin ──────────────────
     bool        noTarget         = false;

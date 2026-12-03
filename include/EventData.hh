@@ -6,6 +6,19 @@
 #include <string>
 #include <vector>
 
+// Hall phase-space record behind a --flash-ps event (labels from the hall model).
+struct PsInfo {
+    long   rec   = -1;     // record index in the file
+    double w     = 1.0;    // particles per 8.5e12-proton pulse (FLUKA-dump norm)
+    int    pdg   = 0;
+    double E_MeV = 0.0;
+    double r_cm  = 0.0;    // entry radius about the beam axis
+    double t_ns  = 0.0;    // start time (0 = prompt photon at y = 0)
+    int    cc = -1, fc = -1, cproc = -1, src = -1;   // creation / first-interaction class, process, source type
+    int    face  = -1;     // 0 bottom, 1 top, 2 side
+    int    ib    = 0;      // 1 = uncollided in-beam source particle
+};
+
 // Carried on the G4Event so generator → EventAction communication is MT-safe.
 // (Raw pointers between user actions are fragile in Geant4 MT.)
 struct EventTypeInfo : public G4VUserEventInformation {
@@ -14,6 +27,7 @@ struct EventTypeInfo : public G4VUserEventInformation {
     double neutron_E_eV  = 0.0;  // primary neutron energy (mode 2)
     long   n_thrown      = 1;    // generator attempts for this event (ILL beam:
                                  // rays thrown at the aperture per accepted ray)
+    PsInfo ps;                   // --flash-ps record (event_type 5, geom ps)
     void Print() const override {}
 };
 
@@ -64,6 +78,7 @@ struct EventData {
     std::string capture_vol;                       // empty = escaped world
     std::string capture_proc;
     double      cap_x = 0.0, cap_y = 0.0, cap_z = 0.0;   // position [mm]
+    PsInfo      ps;                                 // --flash-ps record
     double      weight = 1.0;                       // track weight at terminal
                                                     // interaction (1/factor if
                                                     // biased; 1.0 analog)
@@ -83,5 +98,6 @@ struct EventData {
         capture_proc.clear();
         cap_x = cap_y = cap_z = 0.0;
         weight = 1.0;
+        ps = PsInfo{};
     }
 };

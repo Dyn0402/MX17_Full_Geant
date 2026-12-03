@@ -21,6 +21,7 @@
 // where E_parent ≈ transition_energy (nuclear recoil is negligible for 4He).
 
 #include "X17PrimaryGenerator.hh"
+#include "G4IonTable.hh"
 #include "EventData.hh"
 
 #include "G4Event.hh"
@@ -70,7 +71,10 @@ void X17PrimaryGenerator::GeneratePrimaries(G4Event* event) {
     // without depending on a cross-action pointer (fragile in Geant4 MT).
     auto* info = new EventTypeInfo();
 
-    if (fConfig.flashMode) {
+    if (fConfig.flashMode && fConfig.flashGeom == "ps") {
+        info->event_type   = 5;
+        info->inv_mass_MeV = GenerateFlashPS(event, info->ps);   // kinetic energy [MeV]
+    } else if (fConfig.flashMode) {
         info->event_type   = 5;
         info->inv_mass_MeV = GenerateFlash(event);     // kinetic energy [MeV]
     } else if (fConfig.cosmic) {
@@ -670,6 +674,91 @@ G4double X17PrimaryGenerator::GenerateFlash(G4Event* event) {
     fGun->SetParticleEnergy(c.flashE_MeV * MeV);
     fGun->GeneratePrimaryVertex(event);
     return c.flashE_MeV;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Hall phase space (--flash-ps; event_type = 5, flashGeom "ps").  The file is
+// written by nTof_x17/ntof_gamma_flash/g4/hall_ps_convert.py from the hall
+// model's station phase space: one whitespace line per record,
+//   pdg  T[MeV]  x y h [cm]  ux uy uz  t[ns]  w  cc fc cproc src ib
+// (ib = 1 for an uncollided in-beam source particle, set by the converter)
+// hall frame: x, y horizontal (beam axis at x = y = 0), h = height above the
+// target, beam along +h; t = time since the proton pulse.
+// Sim frame: (X, Y, Z) = R_phi (x, h - h0, -y), R_phi = rotation by a random
+// azimuth about +Y on every use (the hall field is taken as axially
+// symmetric; the record keeps its radius, height and polar direction).
+// Start time t - h0/c, so 0 = an unscattered photon from the target reaching
+// the capsule height.  Records first..last-1 are cycled by event ID.
+namespace {
+struct PsRec { int pdg; float E, x, y, h, ux, uy, uz, t; double w; short cc, fc, cproc, src, ib; };
+std::vector<PsRec> gPs;
+std::once_flag     gPsOnce;
+
+void LoadPs(const std::string& file) {
+    std::ifstream in(file);
+    if (!in) {
+        G4Exception("X17PrimaryGenerator", "FlashPS", FatalException,
+                    ("Cannot open phase-space file " + file).c_str());
+        return;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ss(line);
+        PsRec r{};
+        if (ss >> r.pdg >> r.E >> r.x >> r.y >> r.h >> r.ux >> r.uy >> r.uz >> r.t >> r.w
+               >> r.cc >> r.fc >> r.cproc >> r.src >> r.ib)
+            gPs.push_back(r);
+    }
+}
+}   // namespace
+
+G4double X17PrimaryGenerator::GenerateFlashPS(G4Event* event, PsInfo& info) {
+    const auto& c = fConfig;
+    std::call_once(gPsOnce, [&c] {
+        LoadPs(c.flashPSFile);
+        G4cout << "X17PrimaryGenerator: hall phase space " << c.flashPSFile << " ("
+               << gPs.size() << " records), h0 = " << c.flashPSH0_cm << " cm" << G4endl;
+    });
+    const long n     = static_cast<long>(gPs.size());
+    const long first = std::clamp(c.flashPSFirst, 0L, n);
+    const long last  = (c.flashPSLast < 0) ? n : std::clamp(c.flashPSLast, first, n);
+    if (last <= first) {
+        G4Exception("X17PrimaryGenerator", "FlashPS", FatalException, "empty phase-space range");
+        return 0.0;
+    }
+    const long idx = first + static_cast<long>(event->GetEventID()) % (last - first);
+    const PsRec& r = gPs[idx];
+
+    G4ParticleDefinition* pd = G4ParticleTable::GetParticleTable()->FindParticle(r.pdg);
+    if (!pd && r.pdg > 1000000000) pd = G4IonTable::GetIonTable()->GetIon(r.pdg);
+    if (!pd) {
+        G4Exception("X17PrimaryGenerator", "FlashPS", FatalException,
+                    ("Unknown PDG code " + std::to_string(r.pdg)).c_str());
+        return 0.0;
+    }
+    const double ph = CLHEP::twopi * G4UniformRand(), cp = std::cos(ph), sp = std::sin(ph);
+    // hall (x, y, h) -> unrotated sim (X, Y, Z) = (x, h - h0, -y): right-handed
+    const double X0 = r.x * 10.0, Z0 = -r.y * 10.0, Y0 = (r.h - c.flashPSH0_cm) * 10.0;
+    const double dX = r.ux, dZ = -r.uy, dY = r.uz;
+    const G4ThreeVector pos((cp * X0 - sp * Z0) * mm, Y0 * mm, (sp * X0 + cp * Z0) * mm);
+    const G4ThreeVector dir = G4ThreeVector(cp * dX - sp * dZ, dY, sp * dX + cp * dZ).unit();
+    const double t0 = r.t - c.flashPSH0_cm / 29.9792458;   // ns
+
+    fGun->SetParticleDefinition(pd);
+    fGun->SetParticlePosition(pos);
+    fGun->SetParticleMomentumDirection(dir);
+    fGun->SetParticleEnergy(r.E * MeV);
+    fGun->SetParticleTime(t0 * ns);
+    fGun->GeneratePrimaryVertex(event);
+    fGun->SetParticleTime(0.0);
+
+    info.rec = idx; info.w = r.w; info.pdg = r.pdg; info.E_MeV = r.E;
+    info.r_cm = std::hypot(r.x, r.y); info.t_ns = t0;
+    info.cc = r.cc; info.fc = r.fc; info.cproc = r.cproc; info.src = r.src; info.ib = r.ib;
+    info.face = (r.h <= c.flashPSH0_cm - c.flashPSHalfY_mm / 10.0 + 1e-3) ? 0
+              : (r.h >= c.flashPSH0_cm + c.flashPSHalfY_mm / 10.0 - 1e-3) ? 1 : 2;
+    return r.E;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -2,6 +2,7 @@
 
 #include "FlashScorer.hh"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -15,8 +16,6 @@
 
 namespace {
 constexpr double kC_mm_per_ns = 299.792458;
-// t_rel window upper edges [ns]; the last one is the time cut
-constexpr double kTWinHi[FlashScorer::kNTWin - 1] = {10.0, 100.0, 1e3, 1e4, 1e6};
 
 int DetIndex(const char* det) {
     if (!std::strcmp(det, "DriftGas"))     return 0;
@@ -29,7 +28,12 @@ int DetIndex(const char* det) {
 }   // namespace
 
 FlashScorer::FlashScorer(const SimConfig& cfg) : fConfig(cfg) {
-    if (cfg.flashGeom == "iso") {
+    if (cfg.flashGeom == "ps") {
+        fPS = true;
+        fTRef_ns = 0.0;
+        const double e[kNTWin - 1] = {50.0, 200.0, 1e3, 1e4, 1e5};
+        std::copy(e, e + kNTWin - 1, fTWinHi);
+    } else if (cfg.flashGeom == "iso") {
         fTRef_ns  = cfg.flashIsoR_mm / kC_mm_per_ns;
         fArea_cm2 = M_PI * std::pow(cfg.flashIsoR_mm / 10.0, 2);        // Φ = N / (π R²)
     } else {
@@ -54,6 +58,20 @@ void FlashScorer::Book() {
     fEvt->Branch("back",  b_back,  "back[4]/D");
     fEvt->Branch("liq",   b_liq,   "liq[4]/D");
     fEvt->Branch("driftT", b_driftT, Form("driftT[4][%d]/D", kNTWin));
+    if (fPS) {
+        fEvt->Branch("ps_rec", &b_psRec);
+        fEvt->Branch("ps_w", &b_psW);
+        fEvt->Branch("ps_pdg", &b_psPdg);
+        fEvt->Branch("ps_E", &b_psE);
+        fEvt->Branch("ps_r", &b_psR);
+        fEvt->Branch("ps_t", &b_psT);
+        fEvt->Branch("ps_cc", &b_psCC);
+        fEvt->Branch("ps_fc", &b_psFC);
+        fEvt->Branch("ps_proc", &b_psProc);
+        fEvt->Branch("ps_src", &b_psSrc);
+        fEvt->Branch("ps_face", &b_psFace);
+        fEvt->Branch("ps_ib", &b_psIB);
+    }
 
     fGrp = new TTree("FlashGroup", "per (event, arm, volume, particle, origin) deposits [eV]");
     fGrp->Branch("eventID", &g_eventID);
@@ -82,6 +100,11 @@ void FlashScorer::Book() {
         hBandUq[a]  = new TH1D(Form("hBandUq_%d", a),  "u bands: sum q [e];u [mm]", kNBand, bandLo, -bandLo);
         hBandUq2[a] = new TH1D(Form("hBandUq2_%d", a), "u bands: sum q^2 [e^2];u [mm]", kNBand, bandLo, -bandLo);
         hBandUn[a]  = new TH1D(Form("hBandUn_%d", a),  "u bands: events q>0;u [mm]", kNBand, bandLo, -bandLo);
+        hBandVnw[a] = new TH1D(Form("hBandVnw_%d", a), "v bands: weighted events q>0;v [mm]", kNBand, bandLo, -bandLo);
+        hBandUnw[a] = new TH1D(Form("hBandUnw_%d", a), "u bands: weighted events q>0;u [mm]", kNBand, bandLo, -bandLo);
+        hTfine[a] = new TH1D(Form("hTfine_%d", a), "drift edep vs t_rel, 10 ns;t_rel [ns];eV", 102, -20, 1000);
+        hUf[a] = new TH1D(Form("hUf_%d", a), "drift edep vs u, not in-beam;u [mm];eV", 44, -220, 220);
+        hVf[a] = new TH1D(Form("hVf_%d", a), "drift edep vs v, not in-beam;v [mm];eV", 44, -220, 220);
     }
 #endif
 }
@@ -96,6 +119,8 @@ void FlashScorer::Fill(const EventData& data) {
     std::array<std::vector<int>, 4> touchV, touchU;
     const double bandLo = -0.5 * kNBand * kBandW;
     bool any = false;
+    const double w = fPS ? data.ps.w : 1.0;
+    const bool field = !(fPS && data.ps.ib);
 
     for (const auto& h : data.hits) {
         if (h.time >= fConfig.flashTimeCut_ns) continue;
@@ -113,13 +138,16 @@ void FlashScorer::Fill(const EventData& data) {
         if (d != 0) continue;
         // drift gas: time windows, profiles, bands
         int k = 0;
-        while (k < kNTWin - 1 && tr >= kTWinHi[k]) ++k;
+        while (k < kNTWin - 1 && tr >= fTWinHi[k]) ++k;
         b_driftT[a][k] += h.edep;
-        hU[a]->Fill(h.u, h.edep);
-        hV[a]->Fill(h.v, h.edep);
-        hW[a]->Fill(h.w, h.edep);
-        hTlin[a]->Fill(tr, h.edep);
-        hTlog[a]->Fill(std::log10(std::max(tr, 1.001e-2)), h.edep);
+        const double we = w * h.edep;
+        hU[a]->Fill(h.u, we);
+        hV[a]->Fill(h.v, we);
+        if (field) { hUf[a]->Fill(h.u, we); hVf[a]->Fill(h.v, we); }
+        hW[a]->Fill(h.w, we);
+        hTlin[a]->Fill(tr, we);
+        hTfine[a]->Fill(tr, we);
+        hTlog[a]->Fill(std::log10(std::max(tr, 1.001e-2)), we);
         const int iv = static_cast<int>(std::floor((h.v - bandLo) / kBandW));
         const int iu = static_cast<int>(std::floor((h.u - bandLo) / kBandW));
         const double q = h.edep / kW_eV;
@@ -131,22 +159,29 @@ void FlashScorer::Fill(const EventData& data) {
     for (int a = 0; a < 4; ++a) {
         for (int i : touchV[a]) {
             const double q = fQv[a][i];
-            hBandVq[a]->AddBinContent(i + 1, q);
-            hBandVq2[a]->AddBinContent(i + 1, q * q);
+            hBandVq[a]->AddBinContent(i + 1, w * q);
+            hBandVq2[a]->AddBinContent(i + 1, w * q * q);
             hBandVn[a]->AddBinContent(i + 1, 1.0);
+            hBandVnw[a]->AddBinContent(i + 1, w);
             fQv[a][i] = 0.0;
         }
         for (int i : touchU[a]) {
             const double q = fQu[a][i];
-            hBandUq[a]->AddBinContent(i + 1, q);
-            hBandUq2[a]->AddBinContent(i + 1, q * q);
+            hBandUq[a]->AddBinContent(i + 1, w * q);
+            hBandUq2[a]->AddBinContent(i + 1, w * q * q);
             hBandUn[a]->AddBinContent(i + 1, 1.0);
+            hBandUnw[a]->AddBinContent(i + 1, w);
             fQu[a][i] = 0.0;
         }
         b_drift[a] = e[0][a]; b_amp[a] = e[1][a]; b_sipm[a] = e[2][a];
         b_back[a]  = e[3][a]; b_liq[a] = e[4][a];
     }
     b_eventID = data.eventID;
+    if (fPS) {
+        b_psRec = data.ps.rec; b_psW = data.ps.w; b_psPdg = data.ps.pdg; b_psE = data.ps.E_MeV;
+        b_psR = data.ps.r_cm; b_psT = data.ps.t_ns; b_psCC = data.ps.cc; b_psFC = data.ps.fc;
+        b_psProc = data.ps.cproc; b_psSrc = data.ps.src; b_psFace = data.ps.face; b_psIB = data.ps.ib;
+    }
     fEvt->Fill();
 
     for (const auto& [key, g] : groups) {
@@ -194,6 +229,17 @@ void FlashScorer::Finish(long nEvents) {
     fRun->Branch("W_eV", &W);
     fRun->Branch("seed", &seed);
     fRun->Branch("profile_table", &prof);
+    char psfile[256] = {};
+    std::strncpy(psfile, fConfig.flashPSFile.c_str(), 255);
+    Long64_t psFirst = fConfig.flashPSFirst, psLast = fConfig.flashPSLast;
+    double psH0 = fConfig.flashPSH0_cm;
+    double twin[kNTWin - 1];
+    std::copy(fTWinHi, fTWinHi + kNTWin - 1, twin);
+    fRun->Branch("ps_file", psfile, "ps_file[256]/C");
+    fRun->Branch("ps_first", &psFirst);
+    fRun->Branch("ps_last", &psLast);
+    fRun->Branch("ps_h0_cm", &psH0);
+    fRun->Branch("twin_hi_ns", twin, Form("twin_hi_ns[%d]/D", kNTWin - 1));
     fRun->Fill();
 #else
     (void)nEvents;
