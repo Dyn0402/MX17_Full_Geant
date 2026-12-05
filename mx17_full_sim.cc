@@ -261,6 +261,30 @@ int main(int argc, char** argv) {
         else if (a == "--keep-hits")                config.flashKeepHits = true;
         else if (a == "--ts")    config.thermalScattering = 1;
         else if (a == "--no-ts") config.thermalScattering = 0;
+        else if (a == "--arms" && i+1<argc) {
+            const std::string s = argv[++i];
+            config.armMask = 0;
+            for (char ch : s) {
+                const std::string L = "DBAC", N = "0123";
+                auto p = L.find(ch);
+                if (p == std::string::npos) p = N.find(ch);
+                if (p == std::string::npos) { std::cerr << "--arms takes letters DBAC or digits 0-3\n"; return 1; }
+                config.armMask |= 1 << p;
+            }
+        }
+        else if (a == "--mm-only")                  config.mmOnly = true;
+        else if (a == "--dropin" && i+1<argc)       config.dropinGap_mm = std::stod(argv[++i]);
+        else if (a == "--dropin-foil" && i+1<argc)  config.dropinFoil = argv[++i];
+        else if (a == "--frame-mat" && i+1<argc)    config.frameMat = argv[++i];
+        else if (a == "--frame-mat-all")            config.frameMatAll = true;
+        else if (a == "--capsule-fill" && i+1<argc) {
+            config.capsuleFill = argv[++i];
+            if (config.capsuleFill != "He3" && config.capsuleFill != "Air" && config.capsuleFill != "Vac") {
+                std::cerr << "--capsule-fill must be He3, Air or Vac\n"; return 1;
+            }
+        }
+        else if (a == "--front-plate" && i+1<argc)  config.frontPlate = argv[++i];
+        else if (a == "--back-plate" && i+1<argc)   config.backPlate = argv[++i];
         else if (a == "--target" && i+1<argc) {
             std::string t = argv[++i];
             if      (t == "cell")    config.cellTarget = true;

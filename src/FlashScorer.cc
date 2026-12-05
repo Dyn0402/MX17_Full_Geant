@@ -58,6 +58,7 @@ void FlashScorer::Book() {
     fEvt->Branch("back",  b_back,  "back[4]/D");
     fEvt->Branch("liq",   b_liq,   "liq[4]/D");
     fEvt->Branch("driftT", b_driftT, Form("driftT[4][%d]/D", kNTWin));
+    fEvt->Branch("driftD", b_driftD, Form("driftD[4][2][%d]/D", kNDz));
     if (fPS) {
         fEvt->Branch("ps_rec", &b_psRec);
         fEvt->Branch("ps_w", &b_psW);
@@ -84,6 +85,7 @@ void FlashScorer::Book() {
     fGrp->Branch("edep_prompt", &g_edepPrompt);   // t_rel < 10 ns
     fGrp->Branch("tmin", &g_tmin);                 // earliest t_rel [ns]
     fGrp->Branch("nsteps", &g_n);
+    fGrp->Branch("dz", &g_dz);                     // −1 amp/other; drift: class of distance from mesh
 
     fRun = new TTree("FlashRun", "source definition and normalisation");
 
@@ -114,8 +116,9 @@ void FlashScorer::Fill(const EventData& data) {
     if (!fEvt) return;
     double e[5][4] = {};
     std::memset(b_driftT, 0, sizeof(b_driftT));
+    std::memset(b_driftD, 0, sizeof(b_driftD));
     struct G { double edep = 0, prompt = 0, tmin = 1e300; int n = 0; };
-    std::map<std::tuple<int, int, std::string, std::string, std::string>, G> groups;
+    std::map<std::tuple<int, int, std::string, std::string, std::string, int>, G> groups;
     std::array<std::vector<int>, 4> touchV, touchU;
     const double bandLo = -0.5 * kNBand * kBandW;
     bool any = false;
@@ -130,7 +133,13 @@ void FlashScorer::Fill(const EventData& data) {
         any = true;
         const double tr = h.time - fTRef_ns;
         e[d][a] += h.edep;
-        auto& g = groups[{a, d, h.particle, h.origin_vol, h.origin_proc}];
+        int dzc = -1, dzb = -1;
+        if (d == 0 && fConfig.meshW_mm > 0) {
+            const double dm = fConfig.meshW_mm - h.w;
+            dzb = 0; while (dzb < kNDz - 1 && dm >= kDzEdge[dzb]) ++dzb;
+            dzc = 0; while (dzc < kNDzC - 1 && dm >= kDzCEdge[dzc]) ++dzc;
+        }
+        auto& g = groups[{a, d, h.particle, h.origin_vol, h.origin_proc, dzc}];
         g.edep += h.edep;
         if (tr < 10.0) g.prompt += h.edep;
         g.tmin = std::min(g.tmin, tr);
@@ -140,6 +149,7 @@ void FlashScorer::Fill(const EventData& data) {
         int k = 0;
         while (k < kNTWin - 1 && tr >= fTWinHi[k]) ++k;
         b_driftT[a][k] += h.edep;
+        if (dzb >= 0) b_driftD[a][tr < 1000.0 ? 0 : 1][dzb] += h.edep;
         const double we = w * h.edep;
         hU[a]->Fill(h.u, we);
         hV[a]->Fill(h.v, we);
@@ -191,6 +201,7 @@ void FlashScorer::Fill(const EventData& data) {
         std::strncpy(g_particle, std::get<2>(key).c_str(), 31); g_particle[31] = '\0';
         std::strncpy(g_ovol,     std::get<3>(key).c_str(), 31); g_ovol[31] = '\0';
         std::strncpy(g_oproc,    std::get<4>(key).c_str(), 31); g_oproc[31] = '\0';
+        g_dz = std::get<5>(key);
         g_edep = g.edep; g_edepPrompt = g.prompt; g_tmin = g.tmin; g_n = g.n;
         fGrp->Fill();
     }

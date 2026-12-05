@@ -56,6 +56,10 @@
 #include <algorithm>
 #include <tuple>
 
+namespace {
+std::vector<std::pair<std::string, double>> ParseLayers(const std::string& spec);
+}
+
 DetectorConstruction::DetectorConstruction(const SimConfig& cfg)
     : G4VUserDetectorConstruction(), fConfig(cfg) {}
 
@@ -288,6 +292,44 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     fDriftGasLV = mmModule.driftGasLV;
     fAmpGasLV   = mmModule.ampGasLV;
 
+    // ── Earlier-test variants (see SimConfig: --frame-mat, --dropin) ─────────
+    for (const auto& pc : mmModule.pieces)
+        if (pc.lv == fDriftGasLV) fConfig.meshW_mm = (pc.pos.z() + pc.thick / 2.0) / mm;
+    G4cout << "  Mesh front at w = " << fConfig.meshW_mm << " mm from the window front" << G4endl;
+    if (fConfig.frameMat != "Al" || fConfig.frameMatAll) {
+        G4Material* fm = (fConfig.frameMat == "CFRP") ? GetMat("CFRP") : CellMat(fConfig.frameMat);
+        for (const auto& pc : mmModule.pieces) {
+            const std::string n = pc.lv->GetName();
+            if (n == "GasFrame_Al" ||
+                (fConfig.frameMatAll && (n == "WindowFlange_Al" || n == "SupportPlate_Al"))) {
+                pc.lv->SetMaterial(fm);
+                G4cout << "  Frame piece " << n << " -> " << fm->GetName() << G4endl;
+            }
+        }
+    }
+    if (fConfig.dropinGap_mm > 0.0) {
+        auto* box = dynamic_cast<G4Box*>(fDriftGasLV->GetSolid());
+        const G4double hx = box->GetXHalfLength(), hy = box->GetYHalfLength(), hz = box->GetZHalfLength();
+        const auto layers = ParseLayers(fConfig.dropinFoil);
+        G4double tot = 0.0;
+        for (const auto& L : layers) tot += L.second * mm;
+        G4double zDown = hz - fConfig.dropinGap_mm * mm;        // downstream face of the foil
+        if (zDown - tot < -hz) throw std::runtime_error("--dropin: gap larger than the drift gas");
+        G4double z = zDown - tot;                                // upstream face
+        int k = 0;
+        for (const auto& L : layers) {
+            const G4double t = L.second * mm;
+            G4Material* mat = (L.first == "Cu") ? matCu : CellMat(L.first);
+            const std::string nm = "DropIn_" + L.first;
+            auto* lv = new G4LogicalVolume(new G4Box(nm, hx, hy, t / 2), mat, nm);
+            new G4PVPlacement(nullptr, G4ThreeVector(0, 0, z + t / 2), lv, nm + std::to_string(k++),
+                              fDriftGasLV, false, 0, true);
+            z += t;
+        }
+        G4cout << "  Drop-in cathode " << fConfig.dropinFoil << " with its downstream face "
+               << fConfig.dropinGap_mm << " mm from the mesh" << G4endl;
+    }
+
     G4double tMM   = mmModule.mmDepth;
     G4double tPCB  = mmModule.readoutDepth;
     G4double mmPcbBack   = tMM + tPCB;                                  // ≈ 3.60 cm
@@ -402,7 +444,10 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     };
 
     auto* he3Solid = new G4Polycone("He3Gas", 0, 360.*deg, nGas, zGas, riGas, roGas);
-    auto* he3LV    = new G4LogicalVolume(he3Solid, GetMat("He3Gas"), "He3Gas");
+    G4Material* matFill = GetMat("He3Gas");
+    if (fConfig.capsuleFill == "Air") matFill = nist->FindOrBuildMaterial("G4_AIR");
+    if (fConfig.capsuleFill == "Vac") matFill = nist->FindOrBuildMaterial("G4_Galactic");
+    auto* he3LV    = new G4LogicalVolume(he3Solid, matFill, "He3Gas");
     fHe3GasLV = he3LV;   // remembered for the nCapture cross-section biasing
     he3LV->SetVisAttributes(new G4VisAttributes(G4Color(0.6, 0.9, 1.0, 0.4)));
     he3LV->SetUserLimits(new G4UserLimits(1.0*mm));
@@ -467,6 +512,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4cout << "\n=== X17 Full-Experiment Geometry ===" << G4endl;
     G4cout << "  Beam axis    : +Y" << G4endl;
     G4cout << "  He-3 target  : r=10 mm bore, L=40 mm + dome + neck fill channel, 500 bar" << G4endl;
+    G4cout << "  Capsule fill : " << fConfig.capsuleFill << " (" << matFill->GetName() << ")" << G4endl;
     G4cout << "  Al vessel    : STEP profile, z=-35 to +51 mm (tip to valve)" << G4endl;
     G4cout << "  Capsule mount: NOSE-FIRST (tip at y=-35 mm faces the beam, "
               "valve at y=+51 mm downstream)" << G4endl;
@@ -655,8 +701,34 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     };
 
     // ── Place arms ────────────────────────────────────────────
+    // Front / back plates (--front-plate, --back-plate): one 400 × 400 mm slab
+    // per built arm, centred on the MM, normal to the arm axis.
+    struct PlateDef { G4LogicalVolume* lv = nullptr; G4double t = 0, gap = 0; };
+    auto makePlate = [&](const std::string& spec, const std::string& nm) {
+        PlateDef p;
+        if (spec.empty()) return p;
+        std::vector<std::string> f;
+        std::stringstream ss(spec);
+        std::string it;
+        while (std::getline(ss, it, ':')) f.push_back(it);
+        if (f.size() < 2) throw std::runtime_error(nm + ": expected Mat:mm[:gap_mm]");
+        p.t   = std::stod(f[1]) * mm;
+        p.gap = (f.size() > 2 ? std::stod(f[2]) : 5.0) * mm;
+        G4Material* mat = (f[0] == "Al") ? matAl : (f[0] == "CFRP" ? GetMat("CFRP") : CellMat(f[0]));
+        p.lv = new G4LogicalVolume(new G4Box(nm, 200.*mm, 200.*mm, p.t / 2), mat, nm);
+        G4cout << "  " << nm << ": " << mat->GetName() << " " << p.t / mm << " mm, gap "
+               << p.gap / mm << " mm" << G4endl;
+        return p;
+    };
+    const PlateDef frontP = makePlate(fConfig.frontPlate, "FrontPlate");
+    const PlateDef backP  = makePlate(fConfig.backPlate,  "BackPlate");
+
     for (int arm = 0; arm < 4; ++arm) {
         const auto& ad = armDefs[arm];
+        if (!(fConfig.armMask & (1 << arm))) {
+            G4cout << "  Arm " << arm << " not built (--arms)" << G4endl;
+            continue;
+        }
 
         // Pinwheel: slide the whole arm tangentially (⟂ its normal) along
         // −uHat by the measured per-MM amount.  This translates the arm's
@@ -696,6 +768,13 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
             if (pc.advance) { zLocal += pc.thick; w = zLocal - pc.thick / 2.0; }
             else            { w = pc.pos.z(); }
             place(pc.lv, armFront, pc.pos.x(), w, pc.lv->GetName(), pc.pos.y());
+        }
+        if (frontP.lv) place(frontP.lv, armFront, 0.0, -frontP.gap - frontP.t / 2, "FrontPlate");
+        if (backP.lv)  place(backP.lv, armFront, 0.0, mmModule.totalDepth + backP.gap + backP.t / 2, "BackPlate");
+        if (fConfig.mmOnly) {
+            G4cout << "  Arm " << arm << " front face at " << armFront/cm
+                   << " cm; Micromegas module only (--mm-only)" << G4endl;
+            continue;
         }
 
         // 2) SiPM wall — 16 instrumented bars, centred on the STRUCTURE.
@@ -875,6 +954,9 @@ G4Material* DetectorConstruction::CellMat(const std::string& name) {
     if (name == "Vac")    return nist->FindOrBuildMaterial("G4_Galactic");
     if (name == "Kapton") return nist->FindOrBuildMaterial("G4_KAPTON");
     if (name == "B4C")    return nist->FindOrBuildMaterial("G4_BORON_CARBIDE");
+    if (name == "Pb")     return nist->FindOrBuildMaterial("G4_Pb");
+    if (name == "Au")     return nist->FindOrBuildMaterial("G4_Au");
+    if (name == "AlNist") return nist->FindOrBuildMaterial("G4_Al");
     if (name == "CFRP")   return GetMat("CFRP");
     if (name == "LiF6") {
         auto it = fMats.find("LiF6");

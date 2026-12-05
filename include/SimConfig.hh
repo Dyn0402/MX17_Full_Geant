@@ -150,6 +150,37 @@ struct SimConfig {
     // ── No target (--target none): air only at the origin ──────────────────
     bool        noTarget         = false;
 
+    // ── Earlier-test configurations (n_TOF Nov 2025 / Feb / May 2026) ─────────
+    // --arms DBAC    build only the listed arms (letters D B A C or digits 0-3);
+    //                the others are left out entirely (default: all four).
+    // --mm-only      Micromegas modules only: no SiPM wall, plastics or LS.
+    // --dropin G     drop-in drift window: a cathode foil (dropinFoil, layers
+    //                listed from the upstream side) placed inside the drift gas
+    //                with its downstream face G mm from the mesh.  The readout
+    //                plane stays where it is; the gas upstream of the foil is
+    //                still the DriftGas volume, and FlashScorer splits the drift
+    //                charge by distance from the mesh, so the active part is the
+    //                first G mm.  0 = none (the 30 mm module).
+    // --frame-mat M  material of the 30 mm gas frame ring (GasFrame_Al): Al or
+    //                CFRP.  --frame-mat-all also swaps the window flange ring and
+    //                the 8 mm support plate.
+    // --capsule-fill He3|Air|Vac   what fills the capsule bore (default 500 bar ³He).
+    // --front-plate Mat:mm[:gap_mm]  a 440 × 440 mm plate in front of each
+    //                built arm's window (gap from the window, default 5 mm).
+    // --back-plate  Mat:mm[:gap_mm]  same, behind the readout board / support plate.
+    int         armMask          = 0xF;     // bit i = sim arm i (0 D, 1 B, 2 A, 3 C)
+    bool        mmOnly           = false;
+    double      dropinGap_mm     = 0.0;
+    std::string dropinFoil       = "Cu:0.005+Mylar:0.05+Cu:0.005";
+    std::string frameMat         = "Al";
+    bool        frameMatAll      = false;
+    std::string capsuleFill      = "He3";
+    std::string frontPlate;
+    std::string backPlate;
+    // Set by DetectorConstruction: depth w of the mesh front face in the arm
+    // frame (w = 0 at the window front) — FlashScorer's distance-from-mesh bins.
+    mutable double meshW_mm      = -1.0;
+
     // ── Thermal scattering S(α,β) for solids (G4ThermalNeutrons) ──────────────
     // −1 = auto (on with --beam ill / --target cell, off otherwise, so n_TOF
     // runs are unchanged); 0 = off; 1 = on.  Uses the G4NDL TS tables for the

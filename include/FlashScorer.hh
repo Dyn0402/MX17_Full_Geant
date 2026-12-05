@@ -46,6 +46,14 @@ public:
     static constexpr double kBandW   = 1.56;     // mm
     static constexpr double kW_eV    = 26.0;     // W value for q in electrons
     static constexpr int    kNTWin   = 6;        // t_rel windows (ns): <10, <100, <1e3, <1e4, <1e6, <cut
+    // Drift charge by distance d from the mesh (d = meshW − w) and by time
+    // (t_rel < 1 µs, ≥ 1 µs): FlashEvt branch driftD[4][2][kNDz].  The
+    // FlashGroup rows carry the coarse class dz (−1 amp gas; drift: 0 d < 0.5,
+    // 1 0.5–6, 2 6–11, 3 11–16, 4 ≥ 16 mm) so the species split per gap exists.
+    static constexpr int    kNDz     = 10;
+    static constexpr double kDzEdge[kNDz] = {0.5, 1.0, 2.0, 3.6, 6.0, 11.0, 16.0, 20.0, 25.0, 1e9};
+    static constexpr int    kNDzC    = 5;
+    static constexpr double kDzCEdge[kNDzC] = {0.5, 6.0, 11.0, 16.0, 1e9};
 
 private:
     const SimConfig& fConfig;
@@ -67,11 +75,12 @@ private:
     int    b_eventID = 0;
     double b_drift[4]{}, b_amp[4]{}, b_sipm[4]{}, b_back[4]{}, b_liq[4]{};
     double b_driftT[4][kNTWin]{};
+    double b_driftD[4][2][kNDz]{};
     Long64_t b_psRec = -1;
     double b_psW = 1, b_psE = 0, b_psR = 0, b_psT = 0;
     int    b_psPdg = 0, b_psCC = -1, b_psFC = -1, b_psProc = -1, b_psSrc = -1, b_psFace = -1, b_psIB = 0;
     // FlashGroup branches
-    int    g_eventID = 0, g_arm = 0, g_det = 0, g_n = 0;
+    int    g_eventID = 0, g_arm = 0, g_det = 0, g_n = 0, g_dz = -1;
     char   g_particle[32]{}, g_ovol[32]{}, g_oproc[32]{};
     double g_edep = 0, g_edepPrompt = 0, g_tmin = 0;
 #endif
