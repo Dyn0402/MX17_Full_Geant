@@ -121,6 +121,7 @@ static void PrintUsage() {
               << "  --cal-cell <u_cm> <v_cm> <depth_cm>  one LAB cell per arm in an acrylic box (inner size), in place of the plastics\n"
               << "  --cal-walls <win_mm> <back_mm> <side_mm>  acrylic walls of the cell (default 4 8 10)\n"
               << "  --cal-ribs <n> <mm>  acrylic ribs along v inside the cell (default 5 4)\n"
+              << "  --cal-split <cm>     score the front <cm> of the cell / big plastic as BackScintL, the rest as BackScintR\n"
               << "  --plastic-gap <cm>   SiPM container back -> plastics / cell front, all arms\n"
               << "  --arm-phi p0,p1,p2,p3  rotate each arm about the beam axis [deg]\n"
               << "  --arms 2,3       build only these arms\n"
@@ -232,6 +233,7 @@ int main(int argc, char** argv) {
             config.calCell_ribs   = std::stoi(argv[++i]);
             config.calCell_rib_mm = std::stod(argv[++i]);
         }
+        else if (a == "--cal-split" && i+1<argc) config.calSplit_cm = std::stod(argv[++i]);
         else if (a == "--plastic-gap" && i+1<argc) {   // SiPM container back -> plastics / cell front [cm], all arms
             double v = std::stod(argv[++i]);
             for (int k = 0; k < 4; ++k) config.gap_sipm_to_plastic_cm[k] = v;

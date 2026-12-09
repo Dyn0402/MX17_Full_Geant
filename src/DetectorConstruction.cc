@@ -648,29 +648,50 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                                G4Color(0.7,0.7,0.7,0.6));
     auto* bscAlRLV   = MakeLV("BackScintAlR",   bscAl_hu,  bscAl_hv,  bscAl_hw,
                                matAl,       G4Color(0.7,0.7,0.7,0.6));
-    fBackScintLLV    = MakeLV("BackScintL",  bsc_u/2,bsc_v/2,bsc_th/2,
-                               calCell ? GetMat("LAB") : matPlScint, G4Color(0.9,0.5,0.1,0.8));
-    fBackScintRLV    = MakeLV("BackScintR",  bsc_u/2,bsc_v/2,bsc_th/2,
-                               matPlScint, G4Color(0.9,0.5,0.1,0.8));
+    // --cal-split: the slab's front part is "BackScintL", the rest "BackScintR" (both in the L envelope)
+    const bool calSplit = fConfig.calSplit_cm > 0 && (calCell || bigPl);
+    if (calSplit && fConfig.calSplit_cm * cm >= bsc_th)
+        throw std::runtime_error("--cal-split must be smaller than the depth");
+    const G4double bscThL = calSplit ? fConfig.calSplit_cm * cm : bsc_th;
+    const G4double bscThR = calSplit ? bsc_th - bscThL : bsc_th;
+    G4Material* matCal = calCell ? GetMat("LAB") : matPlScint;
+    fBackScintLLV    = MakeLV("BackScintL",  bsc_u/2,bsc_v/2,bscThL/2,
+                               matCal, G4Color(0.9,0.5,0.1,0.8));
+    fBackScintRLV    = MakeLV("BackScintR",  bsc_u/2,bsc_v/2,bscThR/2,
+                               calSplit ? matCal : matPlScint, G4Color(0.9,0.5,0.1,0.8));
 
     // Nesting: tape → Al → PVT (all centred at parent origin)
     new G4PVPlacement(nullptr, G4ThreeVector(), bscAlLLV,    "BackScintAlL_in_tape", bscTapeLLV, false, 0, true);
     new G4PVPlacement(nullptr, G4ThreeVector(), bscAlRLV,    "BackScintAlR_in_tape", bscTapeRLV, false, 0, true);
     // --cal-cell: the liquid sits behind the thin front window (local -w is toward the target), and the ribs
-    // (acrylic, along v, equally spaced in u) are daughters of the liquid.
-    new G4PVPlacement(nullptr, G4ThreeVector(0, 0, calCell ? (ccWin - ccBack)/2 : 0.0),
-                      fBackScintLLV,"BackScintL_in_al",    bscAlLLV,   false, 0, true);
+    // (acrylic, along v, equally spaced in u) are daughters of the liquid.  --cal-split: front part L, rear part R.
+    {
+        const G4double w0 = (calCell ? (ccWin - ccBack)/2 : 0.0) - bsc_th/2;      // front face of the scintillator
+        new G4PVPlacement(nullptr, G4ThreeVector(0, 0, w0 + bscThL/2),
+                          fBackScintLLV,"BackScintL_in_al",    bscAlLLV,   false, 0, true);
+        if (calSplit)
+            new G4PVPlacement(nullptr, G4ThreeVector(0, 0, w0 + bscThL + bscThR/2),
+                              fBackScintRLV,"BackScintR_in_alL",   bscAlLLV,   false, 0, true);
+    }
     if (calCell && fConfig.calCell_ribs > 0) {
         G4double ribT = fConfig.calCell_rib_mm * mm;
         G4double ribHV = bsc_v/2 - fConfig.calCell_rib_gap_mm * mm;
-        auto* ribLV = MakeLV("CalCellRib", ribT/2, ribHV, bsc_th/2,
-                             nist->FindOrBuildMaterial("G4_PLEXIGLASS"), G4Color(0.7,0.7,0.7,0.6));
-        for (int k = 1; k <= fConfig.calCell_ribs; ++k) {
-            G4double uk = -bsc_u/2 + k * bsc_u / (fConfig.calCell_ribs + 1);
-            new G4PVPlacement(nullptr, G4ThreeVector(uk, 0, 0), ribLV,
-                              "CalCellRib_" + std::to_string(k), fBackScintLLV, false, k, true);
+        struct RibPart { G4LogicalVolume* lv; G4double th; const char* tag; };
+        std::vector<RibPart> parts = {{fBackScintLLV, bscThL, "L"}};
+        if (calSplit) parts.push_back({fBackScintRLV, bscThR, "R"});
+        for (const auto& pt : parts) {
+            auto* ribLV = MakeLV(std::string("CalCellRib") + pt.tag, ribT/2, ribHV, pt.th/2,
+                                 nist->FindOrBuildMaterial("G4_PLEXIGLASS"), G4Color(0.7,0.7,0.7,0.6));
+            for (int k = 1; k <= fConfig.calCell_ribs; ++k) {
+                G4double uk = -bsc_u/2 + k * bsc_u / (fConfig.calCell_ribs + 1);
+                new G4PVPlacement(nullptr, G4ThreeVector(uk, 0, 0), ribLV,
+                                  std::string("CalCellRib") + pt.tag + "_" + std::to_string(k), pt.lv, false, k, true);
+            }
         }
     }
+    if (calSplit)
+        G4cout << "  Scintillator scored in two parts: front " << bscThL/cm << " cm (BackScintL), rear "
+               << bscThR/cm << " cm (BackScintR)" << G4endl;
     if (calCell)
         G4cout << "  Calorimeter cell: LAB " << bsc_u/cm << " x " << bsc_v/cm << " x " << bsc_th/cm
                << " cm in acrylic, window " << ccWin/mm << " mm, back " << ccBack/mm << " mm, walls "
@@ -678,7 +699,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                << " mm; liquid " << (bsc_u*bsc_v*bsc_th - fConfig.calCell_ribs * fConfig.calCell_rib_mm*mm
                                      * 2*(bsc_v/2 - fConfig.calCell_rib_gap_mm*mm) * bsc_th) / (1000*cm3)
                << " L per arm" << G4endl;
-    new G4PVPlacement(nullptr, G4ThreeVector(), fBackScintRLV,"BackScintR_in_al",    bscAlRLV,   false, 0, true);
+    if (!calSplit)
+        new G4PVPlacement(nullptr, G4ThreeVector(), fBackScintRLV,"BackScintR_in_al",    bscAlRLV,   false, 0, true);
     // Optional neutron shield: the wrapped bar sits inside it
     G4LogicalVolume* bscOutLLV = bscTapeLLV;
     G4LogicalVolume* bscOutRLV = bscTapeRLV;

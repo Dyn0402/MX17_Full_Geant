@@ -393,6 +393,9 @@ struct SimConfig {
     int    calCell_ribs      = 5;
     double calCell_rib_mm    = 4.0;
     double calCell_rib_gap_mm = 15.0;
+    // --cal-split <cm>: score the scintillator of a --cal-cell or --big-plastic in two parts along the depth, the
+    // front calSplit_cm as "BackScintL" and the rest as "BackScintR", so one run gives two depths (5 and 8 cm).
+    double calSplit_cm = 0.0;
     // Neutron shield wrapped around each plastic (outside the tape), "MAT:mm",
     // MAT = LiF6 (95 % 6Li) or B4C.  Empty = none.  The plastic's front face
     // moves back by the shield thickness.
