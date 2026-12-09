@@ -24,7 +24,7 @@ public:
     void GeneratePrimaries(G4Event* event) override;
 
 private:
-    void     GeneratePair(G4Event* event);   // X17 → e+e-
+    void     GeneratePair(G4Event* event, EventTypeInfo* info);   // X17 → e+e- (decay vertex: --x17-tau)
     G4double GenerateIPC(G4Event* event);    // IPC γ* → e+e-, returns Mee [MeV]
     void     GenerateSingle(G4Event* event); // single particle (cross-check mode)
     G4double GenerateNeutron(G4Event* event);     // beam neutron, returns E_n [eV]

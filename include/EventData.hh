@@ -14,6 +14,10 @@ struct EventTypeInfo : public G4VUserEventInformation {
     double neutron_E_eV  = 0.0;  // primary neutron energy (mode 2)
     long   n_thrown      = 1;    // generator attempts for this event (ILL beam:
                                  // rays thrown at the aperture per accepted ray)
+    // X17 decay in flight (--x17-tau): production vertex and laboratory decay
+    // length; the e+e- (primary) vertex is the decay vertex.  Prompt: ell = 0.
+    double prod_x = 0.0, prod_y = 0.0, prod_z = 0.0;   // [mm]
+    double x17_ell_mm = 0.0;
     void Print() const override {}
 };
 
@@ -58,6 +62,8 @@ struct EventData {
     // capture_proc: "nCapture" = radiative; "neutronInelastic" = (n,p) etc.
     double      neutron_E_eV = 0.0;
     long        n_thrown = 1;                      // see EventTypeInfo
+    double      prod_x = 0.0, prod_y = 0.0, prod_z = 0.0;   // X17 production vertex [mm] (= vtx if prompt)
+    double      x17_ell_mm = 0.0;                  // X17 laboratory decay length [mm] (--x17-tau)
     std::string first_vol;                         // primary neutron's first non-
     std::string first_proc;                        // transport interaction (V1, budget)
     double      first_x = 0.0, first_y = 0.0, first_z = 0.0;   // its position [mm]
@@ -76,6 +82,8 @@ struct EventData {
         convPairs.clear();
         neutron_E_eV = 0.0;
         n_thrown = 1;
+        prod_x = prod_y = prod_z = 0.0;
+        x17_ell_mm = 0.0;
         first_vol.clear();
         first_proc.clear();
         first_x = first_y = first_z = 0.0;

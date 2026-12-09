@@ -57,6 +57,8 @@ struct RunAction::Impl {
     Char_t   e_first_vol[32];                // primary's first interaction: volume
     Char_t   e_first_proc[32];               // ... and process
     Double_t e_first_x, e_first_y, e_first_z; // ... and position [mm]
+    Double_t e_prod_x, e_prod_y, e_prod_z;    // X17 production vertex [mm] (--x17-tau; 0 for other events)
+    Double_t e_x17_ell;                       // X17 laboratory decay length [mm]
 
     // ConvPairTree branches — one entry per γ→e⁺e⁻ conversion (neutron mode).
     // The Al(n,γ) 7.72 MeV capture-γ pair-production background to X17/IPC.
@@ -161,6 +163,10 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->evtTree->Branch("first_x",      &fImpl->e_first_x);
     fImpl->evtTree->Branch("first_y",      &fImpl->e_first_y);
     fImpl->evtTree->Branch("first_z",      &fImpl->e_first_z);
+    fImpl->evtTree->Branch("prod_x",       &fImpl->e_prod_x);    // X17 production vertex [mm]
+    fImpl->evtTree->Branch("prod_y",       &fImpl->e_prod_y);
+    fImpl->evtTree->Branch("prod_z",       &fImpl->e_prod_z);
+    fImpl->evtTree->Branch("x17_ell_mm",   &fImpl->e_x17_ell);   // X17 decay length [mm]
 
     // ── ConvPairTree ──────────────────────────────────────
     fImpl->convTree = new TTree("ConvPairTree", "Per-conversion e+e- truth");
@@ -272,6 +278,8 @@ void RunAction::RecordEvent(const EventData& data) {
     std::strncpy(fImpl->e_first_proc, data.first_proc.c_str(), 31);
     fImpl->e_first_proc[31] = '\0';
     fImpl->e_first_x = data.first_x; fImpl->e_first_y = data.first_y; fImpl->e_first_z = data.first_z;
+    fImpl->e_prod_x = data.prod_x; fImpl->e_prod_y = data.prod_y; fImpl->e_prod_z = data.prod_z;
+    fImpl->e_x17_ell = data.x17_ell_mm;
     fImpl->evtTree->Fill();
 
     // HitTree

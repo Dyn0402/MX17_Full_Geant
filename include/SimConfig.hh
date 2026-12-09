@@ -16,6 +16,11 @@ struct SimConfig {
     // X17 pair mode
     double x17Mass_MeV          = 16.8;   // X17 boson mass [MeV]
     double transition_energy_MeV = 20.58; // 4He* transition energy [MeV] — used by both X17 and IPC
+    // X17 proper lifetime [ps] (--x17-tau).  0 = prompt decay at the production
+    // vertex (the default, unchanged behaviour).  > 0: the X17 flies
+    // ell = betagamma * c * tau * (-ln u) along its direction before it decays
+    // (ATOMKI arXiv:2612.11335: tau = 4.9 +- 1.2 ps).  IPC pairs stay prompt.
+    double x17Tau_ps = 0.0;
 
     // IPC fraction: probability that a given pair event is IPC background (vs. X17 signal).
     // 0 = all X17, 1 = all IPC, 0.5 = equal statistics (recommended for building event pools).

@@ -95,7 +95,7 @@ void X17PrimaryGenerator::GeneratePrimaries(G4Event* event) {
     } else {
         info->event_type   = 0;
         info->inv_mass_MeV = fConfig.x17Mass_MeV;
-        GeneratePair(event);
+        GeneratePair(event, info);
     }
 
     event->SetUserInformation(info);
@@ -240,7 +240,11 @@ static G4ThreeVector IsotropicDirection() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Core kinematics shared by both X17 and IPC.
-// Fires e- (vertex 0) and e+ (vertex 1) from the given vertex.
+// Fires e- (vertex 0) and e+ (vertex 1) from the given vertex, or, with
+// cTau > 0, from the point where the parent decays in flight: the parent
+// travels ell = betagamma * cTau * (-ln u) along its direction (ell returned
+// through ellOut).  The extra random number is drawn after the kinematics, so
+// the same seed gives the same kinematics for every cTau.
 // Truth is NOT stored in EventData here — EndOfEventAction reads it back from
 // the G4Event's primary vertices, which is MT-safe.
 static void GeneratePairFromParent(G4double m_parent, G4double E_parent,
@@ -248,7 +252,9 @@ static void GeneratePairFromParent(G4double m_parent, G4double E_parent,
                                    G4ParticleDefinition* electron,
                                    G4ParticleDefinition* positron,
                                    G4ParticleGun* gun,
-                                   G4Event* event)
+                                   G4Event* event,
+                                   G4double cTau = 0.0,
+                                   G4double* ellOut = nullptr)
 {
     const G4double me = electron->GetPDGMass();
 
@@ -260,6 +266,16 @@ static void GeneratePairFromParent(G4double m_parent, G4double E_parent,
     G4double E_e = m_parent / 2.0;
     G4double p_e = (E_e > me) ? std::sqrt(E_e * E_e - me * me) : 0.0;
     G4ThreeVector decDir = IsotropicDirection();
+
+    // ── Decay in flight (--x17-tau): exponential laboratory decay length ─
+    G4ThreeVector decayVtx = vertex;
+    if (cTau > 0.0 && p_parent > 0.0) {
+        G4double u;
+        do { u = G4UniformRand(); } while (u <= 0.0);
+        const G4double ell = -(p_parent / m_parent) * cTau * std::log(u);
+        decayVtx = vertex + ell * boostVec.unit();
+        if (ellOut) *ellOut = ell;
+    }
 
     G4LorentzVector p4em(-p_e * decDir, E_e);
     G4LorentzVector p4ep( p_e * decDir, E_e);
@@ -274,7 +290,7 @@ static void GeneratePairFromParent(G4double m_parent, G4double E_parent,
     G4double ke_ep = std::max(0.0, p4ep.e() - me);
 
     // ── Fire e- (vertex 0) then e+ (vertex 1) ────────────────────────────
-    gun->SetParticlePosition(vertex);
+    gun->SetParticlePosition(decayVtx);
 
     gun->SetParticleDefinition(electron);
     gun->SetParticleEnergy(ke_em);
@@ -288,12 +304,18 @@ static void GeneratePairFromParent(G4double m_parent, G4double E_parent,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-void X17PrimaryGenerator::GeneratePair(G4Event* event) {
+void X17PrimaryGenerator::GeneratePair(G4Event* event, EventTypeInfo* info) {
     G4double m_x17    = fConfig.x17Mass_MeV          * MeV;
     G4double E_parent = fConfig.transition_energy_MeV * MeV;
     G4ThreeVector vertex = SampleHe3Vertex(fConfig);
+    const G4double cTau = fConfig.x17Tau_ps * picosecond * c_light;   // proper decay length
+    G4double ell = 0.0;
     GeneratePairFromParent(m_x17, E_parent, vertex,
-                           fElectron, fPositron, fGun.get(), event);
+                           fElectron, fPositron, fGun.get(), event, cTau, &ell);
+    info->prod_x = vertex.x() / mm;
+    info->prod_y = vertex.y() / mm;
+    info->prod_z = vertex.z() / mm;
+    info->x17_ell_mm = ell / mm;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
