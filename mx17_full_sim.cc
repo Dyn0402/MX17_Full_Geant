@@ -118,6 +118,10 @@ static void PrintUsage() {
               << "                   (external-conversion runs; default tube 70 mm, ymin -700 mm)\n"
               << "  --big-plastic <u_cm> <v_cm> <t_cm>  one plastic slab per arm (trigger study)\n"
               << "  --no-ls          omit the LS vessels\n"
+              << "  --cal-cell <u_cm> <v_cm> <depth_cm>  one LAB cell per arm in an acrylic box (inner size), in place of the plastics\n"
+              << "  --cal-walls <win_mm> <back_mm> <side_mm>  acrylic walls of the cell (default 4 8 10)\n"
+              << "  --cal-ribs <n> <mm>  acrylic ribs along v inside the cell (default 5 4)\n"
+              << "  --plastic-gap <cm>   SiPM container back -> plastics / cell front, all arms\n"
               << "  --arm-phi p0,p1,p2,p3  rotate each arm about the beam axis [deg]\n"
               << "  --arms 2,3       build only these arms\n"
               << "  --sipm-readout <N> <shift>  instrumented SiPM bars (default 16 1; all: 20 0)\n"
@@ -214,6 +218,24 @@ int main(int argc, char** argv) {
             config.bigPlastic_thick_cm = std::stod(argv[++i]);
         }
         else if (a == "--no-ls") config.noLS = true;
+        else if (a == "--cal-cell" && i+3<argc) {      // inner u v depth [cm]: one LAB cell per arm in an acrylic box
+            config.calCell_u_cm     = std::stod(argv[++i]);
+            config.calCell_v_cm     = std::stod(argv[++i]);
+            config.calCell_depth_cm = std::stod(argv[++i]);
+        }
+        else if (a == "--cal-walls" && i+3<argc) {     // front window, back plate, side walls [mm]
+            config.calCell_win_mm  = std::stod(argv[++i]);
+            config.calCell_back_mm = std::stod(argv[++i]);
+            config.calCell_wall_mm = std::stod(argv[++i]);
+        }
+        else if (a == "--cal-ribs" && i+2<argc) {      // number of ribs along v, rib thickness [mm]
+            config.calCell_ribs   = std::stoi(argv[++i]);
+            config.calCell_rib_mm = std::stod(argv[++i]);
+        }
+        else if (a == "--plastic-gap" && i+1<argc) {   // SiPM container back -> plastics / cell front [cm], all arms
+            double v = std::stod(argv[++i]);
+            for (int k = 0; k < 4; ++k) config.gap_sipm_to_plastic_cm[k] = v;
+        }
         else if (a == "--ls-front" && i+1<argc) {   // LS flat slab front, cm behind the SiPM container back, all arms
             double v = std::stod(argv[++i]);
             for (int k = 0; k < 4; ++k) config.ls_front_from_sipm_back_cm[k] = v;

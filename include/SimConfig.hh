@@ -379,6 +379,20 @@ struct SimConfig {
     double bigPlastic_thick_cm = 0.0;
     // Omit the LS vessels (and their PMTs) — the plastics-replace-LS option.
     bool   noLS = false;
+    // Calorimeter cell (lnl_x17 liquid/CELL_DESIGN.md, run R12): replace the two bars by ONE cast-acrylic cell per
+    // arm filled with LAB, inner calCell_u × v × depth cm, scored as "BackScintL".  Front window, back plate and
+    // side/end walls of acrylic; calCell_ribs acrylic ribs of calCell_rib_mm along v, equally spaced in u, stopping
+    // calCell_rib_gap_mm short of the end walls, tie the window to the back plate.  The 200 µm tape stays as the
+    // light-tight wrap.  0 = off.
+    double calCell_u_cm      = 0.0;
+    double calCell_v_cm      = 0.0;
+    double calCell_depth_cm  = 0.0;
+    double calCell_win_mm    = 4.0;
+    double calCell_back_mm   = 8.0;
+    double calCell_wall_mm   = 10.0;
+    int    calCell_ribs      = 5;
+    double calCell_rib_mm    = 4.0;
+    double calCell_rib_gap_mm = 15.0;
     // Neutron shield wrapped around each plastic (outside the tape), "MAT:mm",
     // MAT = LiF6 (95 % 6Li) or B4C.  Empty = none.  The plastic's front face
     // moves back by the shield thickness.

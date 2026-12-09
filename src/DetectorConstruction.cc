@@ -266,14 +266,26 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4double bsc_v  = (bigPl ? fConfig.bigPlastic_v_cm     : fConfig.backscint_v_cm)     * cm;
     G4double bsc_th = (bigPl ? fConfig.bigPlastic_thick_cm : fConfig.backscint_thick_cm) * cm;
     G4double bsc_gap= fConfig.backscint_gap_cm   * cm;
-    // Al envelope half-sizes (Al foil directly on scint surface)
-    G4double bscAl_hu = (bsc_u  + 2*tBscAl) / 2;
-    G4double bscAl_hv = (bsc_v  + 2*tBscAl) / 2;
-    G4double bscAl_hw = (bsc_th + 2*tBscAl) / 2;
+    // --cal-cell: one LAB cell per arm in a cast-acrylic box (inner u × v × depth), in place of the plastics.
+    // The acrylic box takes the place of the Al foil envelope; its walls are not equal (thin front window).
+    const bool calCell = fConfig.calCell_u_cm > 0;
+    G4double ccWin  = fConfig.calCell_win_mm  * mm;
+    G4double ccBack = fConfig.calCell_back_mm * mm;
+    G4double ccWall = fConfig.calCell_wall_mm * mm;
+    if (calCell) {
+        if (bigPl) throw std::runtime_error("--cal-cell and --big-plastic are exclusive");
+        bsc_u  = fConfig.calCell_u_cm     * cm;
+        bsc_v  = fConfig.calCell_v_cm     * cm;
+        bsc_th = fConfig.calCell_depth_cm * cm;
+    }
+    // Al envelope half-sizes (Al foil directly on scint surface); the acrylic box of a --cal-cell
+    G4double bscAl_hu = calCell ? bsc_u/2 + ccWall            : (bsc_u  + 2*tBscAl) / 2;
+    G4double bscAl_hv = calCell ? bsc_v/2 + ccWall            : (bsc_v  + 2*tBscAl) / 2;
+    G4double bscAl_hw = calCell ? (bsc_th + ccWin + ccBack)/2 : (bsc_th + 2*tBscAl) / 2;
     // Tape envelope half-sizes (outer, wraps Al+scint)
-    G4double bscTape_hu = (bsc_u  + 2*tBscAl + 2*tTape) / 2;
-    G4double bscTape_hv = (bsc_v  + 2*tBscAl + 2*tTape) / 2;
-    G4double bscTape_hw = (bsc_th + 2*tBscAl + 2*tTape) / 2;
+    G4double bscTape_hu = bscAl_hu + tTape;
+    G4double bscTape_hv = bscAl_hv + tTape;
+    G4double bscTape_hw = bscAl_hw + tTape;
     // --plastic-shield MAT:mm — neutron absorber wrapped around each plastic
     G4double tBscSh = 0.0;
     std::string bscShMat;
@@ -632,18 +644,40 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     auto* bscTapeRLV = MakeLV("BackScintTapeR", bscTape_hu,bscTape_hv,bscTape_hw,
                                matBlkMylar, G4Color(0.1,0.1,0.1,0.7));
     auto* bscAlLLV   = MakeLV("BackScintAlL",   bscAl_hu,  bscAl_hv,  bscAl_hw,
-                               matAl,       G4Color(0.7,0.7,0.7,0.6));
+                               calCell ? nist->FindOrBuildMaterial("G4_PLEXIGLASS") : matAl,
+                               G4Color(0.7,0.7,0.7,0.6));
     auto* bscAlRLV   = MakeLV("BackScintAlR",   bscAl_hu,  bscAl_hv,  bscAl_hw,
                                matAl,       G4Color(0.7,0.7,0.7,0.6));
     fBackScintLLV    = MakeLV("BackScintL",  bsc_u/2,bsc_v/2,bsc_th/2,
-                               matPlScint, G4Color(0.9,0.5,0.1,0.8));
+                               calCell ? GetMat("LAB") : matPlScint, G4Color(0.9,0.5,0.1,0.8));
     fBackScintRLV    = MakeLV("BackScintR",  bsc_u/2,bsc_v/2,bsc_th/2,
                                matPlScint, G4Color(0.9,0.5,0.1,0.8));
 
     // Nesting: tape → Al → PVT (all centred at parent origin)
     new G4PVPlacement(nullptr, G4ThreeVector(), bscAlLLV,    "BackScintAlL_in_tape", bscTapeLLV, false, 0, true);
     new G4PVPlacement(nullptr, G4ThreeVector(), bscAlRLV,    "BackScintAlR_in_tape", bscTapeRLV, false, 0, true);
-    new G4PVPlacement(nullptr, G4ThreeVector(), fBackScintLLV,"BackScintL_in_al",    bscAlLLV,   false, 0, true);
+    // --cal-cell: the liquid sits behind the thin front window (local -w is toward the target), and the ribs
+    // (acrylic, along v, equally spaced in u) are daughters of the liquid.
+    new G4PVPlacement(nullptr, G4ThreeVector(0, 0, calCell ? (ccWin - ccBack)/2 : 0.0),
+                      fBackScintLLV,"BackScintL_in_al",    bscAlLLV,   false, 0, true);
+    if (calCell && fConfig.calCell_ribs > 0) {
+        G4double ribT = fConfig.calCell_rib_mm * mm;
+        G4double ribHV = bsc_v/2 - fConfig.calCell_rib_gap_mm * mm;
+        auto* ribLV = MakeLV("CalCellRib", ribT/2, ribHV, bsc_th/2,
+                             nist->FindOrBuildMaterial("G4_PLEXIGLASS"), G4Color(0.7,0.7,0.7,0.6));
+        for (int k = 1; k <= fConfig.calCell_ribs; ++k) {
+            G4double uk = -bsc_u/2 + k * bsc_u / (fConfig.calCell_ribs + 1);
+            new G4PVPlacement(nullptr, G4ThreeVector(uk, 0, 0), ribLV,
+                              "CalCellRib_" + std::to_string(k), fBackScintLLV, false, k, true);
+        }
+    }
+    if (calCell)
+        G4cout << "  Calorimeter cell: LAB " << bsc_u/cm << " x " << bsc_v/cm << " x " << bsc_th/cm
+               << " cm in acrylic, window " << ccWin/mm << " mm, back " << ccBack/mm << " mm, walls "
+               << ccWall/mm << " mm, " << fConfig.calCell_ribs << " ribs of " << fConfig.calCell_rib_mm
+               << " mm; liquid " << (bsc_u*bsc_v*bsc_th - fConfig.calCell_ribs * fConfig.calCell_rib_mm*mm
+                                     * 2*(bsc_v/2 - fConfig.calCell_rib_gap_mm*mm) * bsc_th) / (1000*cm3)
+               << " L per arm" << G4endl;
     new G4PVPlacement(nullptr, G4ThreeVector(), fBackScintRLV,"BackScintR_in_al",    bscAlRLV,   false, 0, true);
     // Optional neutron shield: the wrapped bar sits inside it
     G4LogicalVolume* bscOutLLV = bscTapeLLV;
@@ -770,7 +804,15 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
 
         // 3) Plastics — two wrapped bars side-by-side, centred on the MM;
         //    per-arm front distance (measured 2026-07-17).
-        if (bigPl) {
+        if (calCell) {
+            // The cell is not symmetric in depth (thin window in front), so it is placed with the ACTIVE arm
+            // rotation (local x, y, z -> uHat, v, wHat), as the LS vessel is; `place` uses the frame rotation,
+            // which mirrors the depth axis on the +-X arms.
+            G4ThreeVector lp(0.0, 0.0, plasticWA[arm]);
+            G4RotationMatrix ccR = ad.rot ? *ad.rot : G4RotationMatrix();
+            new G4PVPlacement(G4Transform3D(ccR, armFront + ccR * lp), bscOutLLV,
+                              "Arm" + std::to_string(arm) + "_BackTapeL", worldLV, false, arm, true);
+        } else if (bigPl) {
             place(bscOutLLV, armFront, 0.0, plasticWA[arm], "BackTapeL");
         } else {
             G4double uOff = bscTape_hu + tBscSh + bsc_gap / 2.0;
