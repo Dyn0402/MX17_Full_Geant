@@ -826,10 +826,11 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
 
         // 3) Plastics — two wrapped bars side-by-side, centred on the MM;
         //    per-arm front distance (measured 2026-07-17).
-        if (calCell) {
-            // The cell is not symmetric in depth (thin window in front), so it is placed with the ACTIVE arm
-            // rotation (local x, y, z -> uHat, v, wHat), as the LS vessel is; `place` uses the frame rotation,
-            // which mirrors the depth axis on the +-X arms.
+        if (calCell || (bigPl && calSplit)) {
+            // The cell is not symmetric in depth (thin window in front), and neither is a plate scored in a
+            // front and a rear part (--cal-split), so both are placed with the ACTIVE arm rotation (local x, y, z
+            // -> uHat, v, wHat), as the LS vessel is; `place` uses the frame rotation, which mirrors the depth
+            // axis on the +-X arms.
             G4ThreeVector lp(0.0, 0.0, plasticWA[arm]);
             G4RotationMatrix ccR = ad.rot ? *ad.rot : G4RotationMatrix();
             new G4PVPlacement(G4Transform3D(ccR, armFront + ccR * lp), bscOutLLV,
