@@ -49,8 +49,8 @@
 #include "TH2.h"
 #include "TTree.h"
 #include "TString.h"
-#include "OgiveProfile.hh"
 #endif
+#include "OgiveProfile.hh"   // used without ROOT too (the ogive film vertices)
 
 X17PrimaryGenerator::X17PrimaryGenerator(const SimConfig& cfg)
     : G4VUserPrimaryGeneratorAction(),
