@@ -151,6 +151,29 @@ Geant4 nesting: tape envelope → Al envelope → PVT scint (all concentric).
 
 ---
 
+## Passive mechanics (`--mechanics`, off by default)
+
+The default geometry has no support structure: the SiPM bars, the plastics and the liquid cell hang in air. The option
+`--mechanics data/geometry/ntof_mechanics_g4.csv` adds the passive mechanics of the n_TOF arms. These come from
+Pierfrancesco's CAD of the four arms, received on 10 Dec 2026. They are the inner and outer aluminium plates of each SiPM
+wall plane, the bar frame of each wall plane, the corner brackets that hold the chambers, and four 55 x 55 mm corner
+posts, 783 mm long along the beam. In total that is 248 boxes and 40.6 kg of aluminium.
+
+- The table is made by `lnl_x17/mechanics/ntof_mechanics.py`. Each part is a box in the world frame. The density of each
+  box is scaled so that its mass is the CAD's mass. Parts missing from the CAD file (the outer plate and a side bar of
+  the +X wall plane, three of the corner posts) were filled in by symmetry; the table marks them `filled`.
+- The wall-plane parts are moved radially by about 2 mm on each arm, so that the inner plate lands on the measured front
+  of the SiPM wall (window + 11.0 cm).
+- Every box is checked for overlaps when it is placed. A box that overlaps another volume is left out and named in the
+  log. With the current chamber model, 30 small bracket pieces (2.3 kg) overlap the chamber PCB and support plate and
+  are left out, so 218 parts (38.3 kg) are placed. The chamber model here and the CAD differ by a few mm at the corners.
+- Material: aluminium (ask: the posts and brackets may be steel).
+- Effect on X17/IPC pairs (3000 events, 10 Dec 2026): the hit counts in every detector agree with and without the
+  mechanics within the statistics. The mechanics matter mostly for backgrounds (neutron capture and scattering in
+  40 kg of aluminium), which have not been run with them yet.
+
+---
+
 ## Local coordinate frame per arm
 
 Each arm has a local (u, v, w) frame used for hit positions in the output:
@@ -278,6 +301,7 @@ build/mx17_full_sim -n 1000 -v -o /tmp/test
 | `--neutron <flux> <profile>` | off | Neutron-beam mode (EAR2 flux + Lambda2D ROOT files) |
 | `--emin / --emax <eV>` | 1e-3 / 1000 | Neutron sampling window |
 | `--gamma-source <lib.csv>` | off | Biased wall-background γ mode (capture library) |
+| `--mechanics <csv>` | off | Passive n_TOF arm mechanics from the CAD (see "Passive mechanics" below) |
 
 ---
 

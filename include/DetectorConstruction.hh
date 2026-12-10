@@ -44,6 +44,9 @@ private:
     void BuildCell(G4LogicalVolume* worldLV);
     void BuildSlab(G4LogicalVolume* worldLV);   // --slab (V1 check)
     void BuildLiTarget(G4LogicalVolume* worldLV);  // --target li (LNL)
+    struct MechBox { std::string name, kind; double fill, c[3], h[3]; };
+    std::vector<MechBox> ReadMechanics() const;                // --mechanics: the CAD table
+    void BuildMechanics(G4LogicalVolume* worldLV, const std::vector<MechBox>& boxes);
     G4Material* CellMat(const std::string& name);
 
     const SimConfig& fConfig;

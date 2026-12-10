@@ -49,6 +49,8 @@
 #include "G4UserLimits.hh"
 
 #include <stdexcept>
+#include <fstream>
+#include <map>
 #include <cmath>
 #include <sstream>
 #include <vector>
@@ -330,6 +332,16 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                               + 10.0*cm;
         worldHalfXZ = std::max(worldHalfXZ, need);
         worldHalfY  = std::max(worldHalfY,  need);
+    }
+    // --mechanics: the passive arm mechanics must fit in the world (the corner posts reach 475 mm upstream)
+    std::vector<MechBox> mech;
+    if (!fConfig.mechanicsFile.empty()) {
+        mech = ReadMechanics();
+        for (const auto& b : mech) {
+            worldHalfXZ = std::max({worldHalfXZ, (std::abs(b.c[0]) + b.h[0]) * mm + 5.0*cm,
+                                    (std::abs(b.c[2]) + b.h[2]) * mm + 5.0*cm});
+            worldHalfY  = std::max(worldHalfY, (std::abs(b.c[1]) + b.h[1]) * mm + 5.0*cm);
+        }
     }
     auto* worldBox = new G4Box("World", worldHalfXZ, worldHalfY, worldHalfXZ);
     auto* worldLV  = new G4LogicalVolume(worldBox, matAir, "World");
@@ -758,6 +770,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         if (fDriftGasLV) region->AddRootLogicalVolume(fDriftGasLV);
         if (fAmpGasLV)   region->AddRootLogicalVolume(fAmpGasLV);
     }
+    if (!mech.empty()) BuildMechanics(worldLV, mech);
     return worldPV;
 }
 
@@ -1223,4 +1236,63 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
            << " (upstream hole r=" << c.liFlangeHoleR_mm << " mm)" << G4endl;
     G4cout << "  Beam dump    : " << dumpDesc << G4endl;
     G4cout << "  Beam spot    : sigma=" << c.liSpotSigma_mm << " mm (pair / gamma vertices)" << G4endl;
+}
+
+
+// ── Passive n_TOF arm mechanics (--mechanics) ────────────────────────────────
+// One box per line of the CAD table (lnl_x17 mechanics/ntof_mechanics.py): name,kind,side,src,fill,cx,cy,cz,hx,hy,hz
+// in the world frame [mm].  Aluminium with its density scaled by fill (CAD volume / box volume), so each part has
+// the CAD's mass.  Every placement is checked for overlaps; a part that overlaps is reported and left out, so a
+// geometry change elsewhere can never put two volumes in the same place.
+std::vector<DetectorConstruction::MechBox> DetectorConstruction::ReadMechanics() const
+{
+    std::ifstream in(fConfig.mechanicsFile);
+    if (!in) throw std::runtime_error("--mechanics: cannot open " + fConfig.mechanicsFile);
+    std::vector<MechBox> out;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#' || line.rfind("name,", 0) == 0) continue;
+        std::stringstream ss(line);
+        std::string f[11];
+        for (auto& x : f) std::getline(ss, x, ',');
+        MechBox b;
+        b.name = f[0]; b.kind = f[1]; b.fill = std::stod(f[4]);
+        for (int k = 0; k < 3; ++k) { b.c[k] = std::stod(f[5 + k]); b.h[k] = std::stod(f[8 + k]); }
+        out.push_back(b);
+    }
+    if (out.empty()) throw std::runtime_error("--mechanics: no parts in " + fConfig.mechanicsFile);
+    return out;
+}
+
+void DetectorConstruction::BuildMechanics(G4LogicalVolume* worldLV, const std::vector<MechBox>& boxes)
+{
+    auto* al = G4NistManager::Instance()->FindOrBuildMaterial("G4_Al");
+    std::map<int, G4Material*> mats;               // by fill in per mille
+    auto* vis = new G4VisAttributes(G4Colour(0.75, 0.75, 0.78, 0.6));
+    int placed = 0, skipped = 0;
+    double mass = 0;
+    for (const auto& b : boxes) {
+        const int key = std::max(1, (int)std::lround(b.fill * 1000));
+        if (!mats.count(key)) {
+            std::ostringstream n; n << "Al_fill" << key;
+            mats[key] = new G4Material(n.str(), al->GetDensity() * key / 1000.0, al, kStateSolid);
+        }
+        auto* box = new G4Box("Mech_" + b.name, b.h[0]*mm, b.h[1]*mm, b.h[2]*mm);
+        auto* lv  = new G4LogicalVolume(box, mats[key], "Mech_" + b.name);
+        lv->SetVisAttributes(vis);
+        auto* pv = new G4PVPlacement(nullptr, G4ThreeVector(b.c[0]*mm, b.c[1]*mm, b.c[2]*mm), lv,
+                                     "Mech_" + b.name, worldLV, false, 0, false);
+        if (pv->CheckOverlaps(1000, 0.0, false, 1)) {
+            G4cout << "DetectorConstruction: --mechanics: " << b.name << " (" << b.kind
+                   << ") overlaps another volume; left out" << G4endl;
+            worldLV->RemoveDaughter(pv);
+            delete pv;
+            ++skipped;
+            continue;
+        }
+        ++placed;
+        mass += lv->GetMass(false, false) / kg;
+    }
+    G4cout << "DetectorConstruction: --mechanics: placed " << placed << " parts (" << mass << " kg of Al), left out "
+           << skipped << " that overlap (" << fConfig.mechanicsFile << ")" << G4endl;
 }
