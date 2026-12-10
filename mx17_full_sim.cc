@@ -59,6 +59,8 @@ static void PrintUsage() {
               << "                   first N events (default 20) to <out>_traj[_t<tid>].csv\n"
               << "                   (event displays; use -t 1 + narrow --emin/--emax)\n"
               << "  --mass <MeV>     X17 mass (default: 16.8)\n"
+              << "  --mechanics <csv> place the passive n_TOF arm mechanics (wall plates, bar frames, brackets,\n"
+              << "                   corner posts) from the CAD table, e.g. data/geometry/ntof_mechanics_g4.csv\n"
               << "  --x17-tau <ps>   X17 proper lifetime: the pair starts betagamma*c*tau*(-ln u)\n"
               << "                   from the production vertex along the X17 (default 0 = prompt)\n"
               << "  --energy <MeV>   4He* transition energy for both X17 and IPC (default: 20.58)\n"
@@ -147,6 +149,7 @@ int main(int argc, char** argv) {
         else if (a == "-v")              config.verbose   = true;
         else if (a == "--mass"   && i+1<argc) config.x17Mass_MeV           = std::stod(argv[++i]);
         else if (a == "--x17-tau" && i+1<argc) config.x17Tau_ps            = std::stod(argv[++i]);
+        else if (a == "--mechanics" && i+1<argc) config.mechanicsFile       = argv[++i];
         else if (a == "--energy" && i+1<argc) config.transition_energy_MeV  = std::stod(argv[++i]);
         else if (a == "--ipc"    && i+1<argc) config.ipc_fraction            = std::stod(argv[++i]);
         else if (a == "--pair-vertex-lib" && i+1<argc) config.pairVertexLibFile = argv[++i];
@@ -425,6 +428,8 @@ int main(int argc, char** argv) {
                   << " MeV  ipc_fraction=" << config.ipc_fraction
                   << "  ipc=" << config.ipcMultipole
                   << "  x17_tau=" << config.x17Tau_ps << " ps\n";
+        if (!config.mechanicsFile.empty())
+            G4cout << "  mechanics=" << config.mechanicsFile << "\n";
         if (!config.pairVertexLibFile.empty())
             std::cout << "  Vertices : " << config.pairVertexLibFile << "\n";
     }

@@ -22,6 +22,13 @@ struct SimConfig {
     // (ATOMKI arXiv:2612.11335: tau = 4.9 +- 1.2 ps).  IPC pairs stay prompt.
     double x17Tau_ps = 0.0;
 
+    // Passive mechanics of the n_TOF arms (--mechanics <csv>): the SiPM wall plates and bar frames, the corner
+    // brackets and the four corner posts from Pierfrancesco's CAD (received 10 Dec 2026), as aluminium boxes with the
+    // density scaled to the CAD mass.  Table: data/geometry/ntof_mechanics_g4.csv, made by lnl_x17
+    // mechanics/ntof_mechanics.py (world frame, mm; wall planes aligned onto the measured SiPM wall front).
+    // Empty = no mechanics (the default; every earlier result was made without them).
+    std::string mechanicsFile;
+
     // IPC fraction: probability that a given pair event is IPC background (vs. X17 signal).
     // 0 = all X17, 1 = all IPC, 0.5 = equal statistics (recommended for building event pools).
     double ipc_fraction = 0.5;
