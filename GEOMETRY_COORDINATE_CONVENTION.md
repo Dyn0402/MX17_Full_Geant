@@ -184,7 +184,7 @@ distance.
 
 | Layer | Depth (front → back) | Centered on | Notes |
 |-------|----------------------|-------------|-------|
-| MM + PCB | 0 → 3.60 cm | MM (pinwheel) | unchanged internal build |
+| MM + PCB | 0 → 3.60 cm (1.70 mm board) | MM (pinwheel) | internal build unchanged until 2026-12-14. With the production board the back face is ≈ 3.50 cm: the laminate went from 1.529 mm to 0.500 mm, so the module is 1.03 mm shorter. The SiPM wall stays at its surveyed depth, so the air gap grows by 1.03 mm |
 | **SiPM wall** | **11.0 → 14.5 cm** (container 3.5 cm, measured 2026-07-17; scint centered) | **STRUCTURE** (u=0) | 50×50 cm, 20 bars × 2.5 cm; **16 read out**, window shifted 1 bar toward the MM (drop 3 far, 1 near); un-read bars removed in sim / transparent in plots |
 | Plastics | per arm (see below) | MM (pinwheel) | 2×(20×30 cm) bars, **2.5 cm** thick (nominal 2.0) |
 | LS vessel | per arm (see below) | MM (pinwheel) in u — **u NOT measured, assumed** | STEP-derived shape; per-arm depth/orientation/height surveyed 2026-07-17 |
