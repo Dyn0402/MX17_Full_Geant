@@ -13,6 +13,23 @@ approximations.
 
 ---
 
+## Detector description changed on 2026-12-14: what this folder still carries
+
+- Every production made so far carries an older board and mesh. A rebuild picks up the production chamber (board 0.53 mm, 0.50 mm in the active area, and the Asada MS-400/19 mesh, 0.0071 g/cm²) from `../MX17_Geant/shared`. `mm_sim --cad-board` builds the old 1.70 mm board for comparison. The lxplus clones are not updated, so a job submitted from lxplus still builds an older chamber. Check `git log` of the clone there first.
+- The chamber of each production, from the date in `CAMPAIGN_STATUS.md`, the submit scripts and the git log (the build of each job is not recorded in a sidecar):
+
+| production | made | board | mesh |
+|---|---|---|---|
+| n_TOF campaign: `neutrons_*_2cm`, `neutrons_*_2cm_nose`, `pairs_thermal_trig_2cm[_nose]`, `gsrc_mechanism_nose`, `neutrons_convpair_2cm` and the libraries (`libs_nose`) | before 2026-08-06 (the nose set finished 07-23 and 07-24) | legacy: 554 µm with 104 µm of copper | 30 µm solid steel, 0.024 g/cm² |
+| ILL cell (`submit_ill.py`), LNL L1 to L14 (`submit_lnl.py`), C2 singles and C3 reductions of `nTof_x17/ntof_calorimetry`, EAR2 beam libraries, calorimetry muons, NFS and Demokritos (`submit_nfs.py`, `submit_demokritos.py`) | 2026-10-01 to 2026-10-19 | CAD body, 1.70 mm | placeholder weave, 0.0067 g/cm² |
+| LNL L15 to L20, R10 to R12z and TAU1 (branches `lnl_twoarm`, `lnl_cell`, `x17_tau`) | about 2026-11-19 to 2026-12-13 | CAD body, 1.70 mm | most likely the placeholder weave, 0.0067 g/cm²: the lxplus copy `x17_lnl/MX17_Geant` still had it on 2026-12-14 (module header dated 2026-10-08) |
+| gamma-flash response and hall runs (branch `gamma-flash`) | 2026-12-03 to 2026-12-05 | CAD body, 1.70 mm | microscope sample, 0.0018 g/cm² |
+
+- Estimates (`MX17_Geant/reports/board_2026-12-14/REPORT.md` and `mesh_2026-12-14/REPORT.md`): behind the production board an electron of 8 MeV scatters 7.6° against 11.3° (the legacy board scatters 10.7°). A 7 MeV electron leaves 210 keV in the board against 576 keV. The fraction of 2 MeV electrons that reach the wall goes from 0.13 to 0.33. The gas deposit changes by +0.5 % and the returning-track fraction from 0.44 % to 0.56 %, both from the mesh. Rates above about 4 MeV change little. The soft legs of 1.5 to 2 MeV change most.
+- Still to do: nothing is rerun. A sample made with the old binary must not be merged with one made with the new binary. Say which board a result used, and rebuild before any new production.
+- Not affected: the neutron physics, the capsule, the gun and the generators, and the gas-only quantities (to the limits above).
+- Ledger: `/home/dylan/PycharmProjects/nTof_x17/docs/detector_spec/CHANGES_2026-12-14.md`.
+
 ## Geometry overview
 
 Beam axis = **+Y** (floor → ceiling). Four identical detector arms are placed
