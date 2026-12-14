@@ -74,7 +74,7 @@ CAD's 1.70 mm body.
 | Drift cathode          | Kapton           | 50 µm     | `DriftCathode_Kapton` |
 | Drift cathode Cu       | Copper           | 9 µm      | `DriftCathode_Cu`     |
 | **Drift gas** ★        | **active gas**   | **29.991 mm** | **`DriftGas`**    |
-| Micromesh              | Stainless steel, woven, effective-density slab | 11 µm | `Micromesh` |
+| Micromesh              | Stainless steel, woven (Asada MS-400/19, calendered), effective-density slab | 23 µm | `Micromesh` |
 | **Amp gas** ★          | **active gas**   | **150 µm**| **`AmpGas`**          |
 | Resistive strips (ESL) | C/acrylic paste, 515 strips of 550 µm on 0.8 mm | 10 µm | `ResistLayer`, `ESLStrip` |
 
