@@ -59,16 +59,24 @@ the origin. All depths below are measured from that front face.
 
 ### Micromegas
 
+The module comes from `../MX17_Geant/shared/MX17ModuleGeometry.hh`
+(`AsBuiltSpec`), so this table follows that header. The generated table in
+`../MX17_Geant/README.md` ("The layer stack") is the reference. Window bulge
+and the M1 front-end cards are switched off here. Since 2026-12-14 the
+readout board is the production stack-up (0.53 mm); before that it was the
+CAD's 1.70 mm body.
+
 | Layer                  | Material         | Thickness | G4 volume name        |
 |------------------------|------------------|-----------|-----------------------|
-| Gas window             | Mylar (PET)      | 40 µm     | `GasWindow_Mylar`     |
+| Gas window             | Mylar (PET)      | 60 µm     | `GasWindow_Mylar`     |
 | Gas window coat        | Aluminium        | 0.1 µm    | `GasWindow_Al`        |
+| Window to cathode gas  | chamber gas      | 5 mm      | `WindowGapGas`        |
 | Drift cathode          | Kapton           | 50 µm     | `DriftCathode_Kapton` |
 | Drift cathode Cu       | Copper           | 9 µm      | `DriftCathode_Cu`     |
-| **Drift gas** ★        | **active gas**   | **30 mm** | **`DriftGas`**        |
-| Micromesh              | Stainless steel  | 30 µm     | `Micromesh`           |
+| **Drift gas** ★        | **active gas**   | **29.991 mm** | **`DriftGas`**    |
+| Micromesh              | Stainless steel, woven, effective-density slab | 11 µm | `Micromesh` |
 | **Amp gas** ★          | **active gas**   | **150 µm**| **`AmpGas`**          |
-| Resistive paste        | C/acrylic, 1.4 g/cm³ | 100 µm | `ResistivePaste`    |
+| Resistive strips (ESL) | C/acrylic paste, 515 strips of 550 µm on 0.8 mm | 10 µm | `ResistLayer`, `ESLStrip` |
 
 Active area: **39.9 × 36.0 cm** (u × v), step limit 100 µm in gas volumes.
 
@@ -83,15 +91,31 @@ Active area: **39.9 × 36.0 cm** (u × v), step limit 100 µm in gas volumes.
 > `nTof_x17/ntof_active_area/report.html`). The band is centred, so no
 > placement offset changed with it.
 
-### PCB stack
+### PCB stack (readout board, production stack-up of 2026-12-14)
 
-| Layer        | Material              | Thickness | G4 volume name  |
-|--------------|-----------------------|-----------|-----------------|
-| Kapton       | Kapton                | 50 µm     | `PCB_Kapton`    |
-| Cu × 4       | Copper                | 26 µm ea. | `PCB_Cu_1–4`    |
-| FR4 × 4      | Epoxy-glass, 1.85 g/cm³| 100 µm ea.| `PCB_FR4_1–4` |
-| Rohacell 51  | PMI foam, 0.052 g/cm³ | 5 mm      | `PCB_Rohacell`  |
-| Al foil      | Aluminium             | 50 µm     | `PCB_AlFoil`    |
+Layer thicknesses are from the CERN MPT workshop production sheet
+(B. Mehl, 2026-12-14). The board is 0.53 mm thick, and 0.50 mm inside the
+active area. Until 2026-12-14 the simulation used the mechanical CAD's 1.70 mm
+body (50 µm kapton, 5 x 26 µm Cu, 5 x 269.8 µm FR4). `MX17::UseCadBoard170` in the
+shared header restores that board. This simulation has no switch for it.
+Copper is density-scaled by the measured coverage of each layer.
+
+| Layer                          | Material              | Thickness | G4 volume name  |
+|--------------------------------|-----------------------|-----------|-----------------|
+| Polyimide (UBE Upisel)         | Kapton                | 25 µm     | `PCB_Kapton`    |
+| Prepreg EM-528 (L3 Cu outside the active area) | Epoxy-glass / Cu | 28 µm | `PCB_Cu_1` |
+| L4 pads                        | Copper                | 30 µm     | `PCB_Cu_2`      |
+| Prepreg EM-370                 | Epoxy-glass, 1.85 g/cm³ | 100 µm  | `PCB_FR4_2`     |
+| L5 Y strips                    | Copper                | 17 µm     | `PCB_Cu_3`      |
+| Core EM-370                    | Epoxy-glass           | 100 µm    | `PCB_FR4_3`     |
+| L6 X strips                    | Copper                | 17 µm     | `PCB_Cu_4`      |
+| Prepreg EM-370                 | Epoxy-glass           | 100 µm    | `PCB_FR4_4`     |
+| L7 via lands                   | Copper                | 30 µm     | `PCB_Cu_5`      |
+| Prepreg EM-528                 | Epoxy-glass           | 28 µm     | `PCB_FR4_5`     |
+| Polyimide (UBE Upisel), back   | Kapton                | 25 µm     | `PCB_Kapton`    |
+| Rohacell 51                    | PMI foam, 0.052 g/cm³ | 5 mm      | `PCB_Rohacell`  |
+| Backing mylar                  | Mylar (PET)           | 25 µm     | `PCB_BackMylar` |
+| Al foil                        | Aluminium             | 0.1 µm    | `PCB_AlFoil`    |
 
 ### Air gap 1 — 20 mm
 
