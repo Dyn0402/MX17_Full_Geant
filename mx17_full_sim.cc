@@ -344,10 +344,19 @@ int main(int argc, char** argv) {
             if (v.size() >= 2) config.gammaKillTubeR_mm = v[1];
             if (v.size() >= 3) config.gammaKillYmin_mm = v[2];
         }
-        else if (a == "--layers"      && i+1<argc) {   // N:t_um
-            std::string v = argv[++i]; const auto c = v.find(':');
-            config.layerN = std::stoi(v.substr(0, c));
-            if (c != std::string::npos) config.layerT_um = std::stod(v.substr(c + 1));
+        else if (a == "--layers"      && i+1<argc) {   // N:t_um, or t1,t2,... (um, front to back)
+            std::string v = argv[++i];
+            if (v.find(',') != std::string::npos) {
+                std::stringstream ls(v); std::string f;
+                config.layerTs_um.clear();
+                while (std::getline(ls, f, ',')) config.layerTs_um.push_back(std::stod(f));
+                config.layerN = (int)config.layerTs_um.size();
+                config.layerT_um = config.layerTs_um.front();
+            } else {
+                const auto c = v.find(':');
+                config.layerN = std::stoi(v.substr(0, c));
+                if (c != std::string::npos) config.layerT_um = std::stod(v.substr(c + 1));
+            }
         }
         else if (a == "--layer-mat"   && i+1<argc) config.layerMat      = argv[++i];
         else if (a == "--layer-r"     && i+1<argc) config.layerR_mm     = std::stod(argv[++i]);
@@ -408,7 +417,8 @@ int main(int argc, char** argv) {
                   << (config.liTargetY_mm != 0 ? ", target at y=" + std::to_string(config.liTargetY_mm) + " mm" : "")
                   << "\n";
     if (config.liTarget && config.layerN > 0)
-        std::cout << "  Layers   : " << config.layerN << " x " << config.layerT_um << " um " << config.layerMat
+        std::cout << "  Layers   : " << config.layerN << " x " << config.layerT_um << " um"
+                  << (config.layerTs_um.empty() ? std::string() : " (graded, see TAU3 layers)") << " " << config.layerMat
                   << ", r=" << config.layerR_mm << " mm, wrap " << config.layerWrap << " (r=" << config.layerWrapR_mm
                   << " mm), gaps " << config.layerGap_um << " um"
                   << (config.layerFrame.empty() ? std::string() : ", frame " + config.layerFrame) << "\n";

@@ -1447,11 +1447,20 @@ void DetectorConstruction::BuildLayers(G4LogicalVolume* vacLV, G4double yBackEnd
     std::ostringstream log;
     G4double yEnd = yBackEnd;
     if (c.layerN > 0) {
-        const G4double t = c.layerT_um * um, gap = c.layerGap_um * um, R = c.layerR_mm * mm;
+        const G4double gap = c.layerGap_um * um, R = c.layerR_mm * mm;
+        std::vector<G4double> ts(c.layerN, c.layerT_um * um);
+        if (!c.layerTs_um.empty()) for (int k = 0; k < c.layerN; ++k) ts[k] = c.layerTs_um.at(k) * um;
         G4double tFoil = 0, rFoil = c.layerWrapR_mm * mm;
         G4Material* foilMat = nullptr;
+        bool backOnly = false;
         if (c.layerWrap != "none" && !c.layerWrap.empty()) {
-            const auto wf = ParseLayers(c.layerWrap).at(0);
+            std::string wr = c.layerWrap;
+            const std::string sfx = ":back";
+            if (wr.size() > sfx.size() && wr.compare(wr.size() - sfx.size(), sfx.size(), sfx) == 0) {
+                backOnly = true;
+                wr = wr.substr(0, wr.size() - sfx.size());
+            }
+            const auto wf = ParseLayers(wr).at(0);
             foilMat = CellMat(wf.first);
             tFoil = wf.second * um;
         }
@@ -1467,22 +1476,30 @@ void DetectorConstruction::BuildLayers(G4LogicalVolume* vacLV, G4double yBackEnd
         if (R > rFoil && tFoil > 0) throw std::runtime_error("layers: the foil radius must cover the layers");
         if (std::max({R + wFrame, rFoil}) > c.liHolderRin_mm * mm - 1e-3 * mm && c.liHolder != "none")
             throw std::runtime_error("layers: the stack must fit inside the holder's inner radius");
-        auto* scLV = new G4LogicalVolume(new G4Tubs("Layer_Scint", 0, R, t/2, 0, twopi), CellMat(c.layerMat),
-                                         "Layer_Scint");
-        vis(scLV, 0.2, 0.8, 0.3, 0.9);
-        fConvBiasLVs["layers"].push_back(scLV);
+        std::map<G4double, G4LogicalVolume*> scLVs;     // one per thickness
+        for (G4double t : ts) {
+            if (scLVs.count(t)) continue;
+            auto* scLV = new G4LogicalVolume(new G4Tubs("Layer_Scint", 0, R, t/2, 0, twopi), CellMat(c.layerMat),
+                                             "Layer_Scint");
+            vis(scLV, 0.2, 0.8, 0.3, 0.9);
+            fConvBiasLVs["layers"].push_back(scLV);
+            scLVs[t] = scLV;
+        }
         G4LogicalVolume* foilLV = nullptr;
         if (foilMat) {
             foilLV = new G4LogicalVolume(new G4Tubs("Layer_Wrap", 0, rFoil, tFoil/2, 0, twopi), foilMat, "Layer_Wrap");
             vis(foilLV, 0.8, 0.8, 0.9, 0.5);
             fConvBiasLVs["wrap"].push_back(foilLV);
         }
-        G4LogicalVolume* frLV = nullptr;
+        std::map<G4double, G4LogicalVolume*> frLVs;
         if (frameMat) {
-            frLV = new G4LogicalVolume(new G4Tubs("Layer_Frame", R + 1e-3 * mm, R + wFrame, t/2, 0, twopi), frameMat,
-                                       "Layer_Frame");
-            vis(frLV, 0.4, 0.4, 0.4, 0.8);
-            fConvBiasLVs["frame"].push_back(frLV);
+            for (const auto& kv : scLVs) {
+                auto* frLV = new G4LogicalVolume(new G4Tubs("Layer_Frame", R + 1e-3 * mm, R + wFrame, kv.first/2, 0,
+                                                            twopi), frameMat, "Layer_Frame");
+                vis(frLV, 0.4, 0.4, 0.4, 0.8);
+                fConvBiasLVs["frame"].push_back(frLV);
+                frLVs[kv.first] = frLV;
+            }
         }
         G4double y = yBackEnd;
         auto foil = [&](int j) {
@@ -1493,13 +1510,20 @@ void DetectorConstruction::BuildLayers(G4LogicalVolume* vacLV, G4double yBackEnd
             y += tFoil + gap;
         };
         for (int k = 0; k < c.layerN; ++k) {
-            foil(k);
-            new G4PVPlacement(nullptr, atZ(y + t/2), scLV, "Layer_Scint", vacLV, false, k, true);
-            if (frLV) new G4PVPlacement(nullptr, atZ(y + t/2), frLV, "Layer_Frame", vacLV, false, k, true);
-            log << "    layer " << k << ": y = " << y/mm << " .. " << (y + t)/mm << " mm\n";
+            const G4double t = ts[k];
+            if (backOnly) { if (k > 0) foil(k - 1); else y += gap; }
+            else foil(k);
+            new G4PVPlacement(nullptr, atZ(y + t/2), scLVs.at(t), "Layer_Scint", vacLV, false, k, true);
+            if (frameMat) new G4PVPlacement(nullptr, atZ(y + t/2), frLVs.at(t), "Layer_Frame", vacLV, false, k, true);
+            log << "    layer " << k << ": y = " << y/mm << " .. " << (y + t)/mm << " mm (" << t/um << " um)\n";
             y += t;
         }
-        if (foilLV) {
+        if (foilLV && backOnly) {
+            y += gap;
+            new G4PVPlacement(nullptr, atZ(y + tFoil/2), foilLV, "Layer_Wrap", vacLV, false, c.layerN - 1, true);
+            log << "    foil " << c.layerN - 1 << ": y = " << y/mm << " .. " << (y + tFoil)/mm << " mm\n";
+            y += tFoil;
+        } else if (foilLV) {
             y += gap;
             new G4PVPlacement(nullptr, atZ(y + tFoil/2), foilLV, "Layer_Wrap", vacLV, false, c.layerN, true);
             log << "    foil " << c.layerN << ": y = " << y/mm << " .. " << (y + tFoil)/mm << " mm\n";

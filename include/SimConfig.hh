@@ -2,6 +2,7 @@
 // SimConfig.hh — geometry and run parameters for the 4-arm X17 simulation
 
 #include <string>
+#include <vector>
 #include "G4SystemOfUnits.hh"
 
 struct SimConfig {
@@ -260,6 +261,8 @@ struct SimConfig {
     //   --layer-gap <um>         vacuum gap on each side of a foil (25)
     //   --layer-frame <Mat:w_mm> a ring of width w in the plane of each layer, outside layer-r, the layer's
     //                            thickness (empty = none)
+    //   --layers t1,t2,...       layers of different thicknesses (um), front to back
+    //   --layer-wrap Mat:um:back  foils only BEHIND each layer (none in front of layer 1; foil j follows layer j)
     //   --layer-endcap <Mat:t_mm:y_mm>  a disc closing the chamber bore at y (upstream face), with air behind it
     //                            up to the downstream flange (needs --dump none; empty = none)
     // Scored (with --layers or --layer-endcap): LayerTree, one entry per event: energy per layer, and per "root" lepton (a primary charged
@@ -269,6 +272,7 @@ struct SimConfig {
     // Layer_EndAir.
     int         layerN          = 0;
     double      layerT_um       = 200.0;
+    std::vector<double> layerTs_um;     // per-layer thicknesses (--layers t1,t2,...); empty = layerN x layerT_um
     std::string layerMat        = "PVT";
     double      layerR_mm       = 18.0;
     std::string layerWrap       = "Mylar:6";
