@@ -23,6 +23,14 @@
 #include <algorithm>
 #include <vector>
 
+// TAU3 (--conv-bias): a biased process is wrapped by G4BiasingProcessInterface, named "biasWrapper(<name>)";
+// the bookkeeping below uses the physics process's own name.
+static std::string Unwrap(const std::string& n) {
+    static const std::string w = "biasWrapper(";
+    if (n.compare(0, w.size(), w) == 0 && n.back() == ')') return n.substr(w.size(), n.size() - w.size() - 1);
+    return n;
+}
+
 // Volumes scored — any step with edep > 0 in these gets a HitData entry
 const std::map<std::string, bool> SteppingAction::kScoredVolumes = {
     {"DriftGas",    true},
@@ -65,11 +73,11 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
         EventData& ed = fEventAction->GetEventData();
         if (ed.first_proc.empty()) {
             const G4VProcess* p = step->GetPostStepPoint()->GetProcessDefinedStep();
-            const bool transport = !p || p->GetProcessName().find("Transportation") != std::string::npos ||
-                                   p->GetProcessName() == "StepLimiter";
+            const bool transport = !p || Unwrap(p->GetProcessName()).find("Transportation") != std::string::npos ||
+                                   p->GetProcessName() == "StepLimiter" || p->GetProcessName() == "biasWrapper(0)";
             const G4ThreeVector fp = step->GetPostStepPoint()->GetPosition();
             if (!transport) {
-                ed.first_proc = p->GetProcessName();
+                ed.first_proc = Unwrap(p->GetProcessName());
                 const G4VPhysicalVolume* fpv = step->GetPreStepPoint()->GetPhysicalVolume();
                 ed.first_vol = fpv ? fpv->GetLogicalVolume()->GetName() : "OutOfWorld";
                 ed.first_x = fp.x() / mm; ed.first_y = fp.y() / mm; ed.first_z = fp.z() / mm;
@@ -140,6 +148,10 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
         }
     }
 
+    // TAU3: root bookkeeping (only with --layers; analog runs untouched)
+    const bool layersOn = fConfig.layerN > 0 || !fConfig.layerEndCap.empty();   // TAU3 mode
+    if (layersOn && step->GetTrack()->GetCurrentStepNumber() == 1) RegisterRoot(step);
+
     G4double edep = step->GetTotalEnergyDeposit();
     if (edep <= 0.0) return;
 
@@ -148,6 +160,19 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
 
     // Volume name is the logical volume name (shared across arms)
     const std::string volName = pv->GetLogicalVolume()->GetName();
+    if (layersOn && volName == "Layer_Scint") {
+        EventData& ed = fEventAction->GetEventData();
+        const int k = pv->GetCopyNo();
+        if (k >= 0 && k < (int)ed.layE.size()) {
+            ed.layE[k] += edep / keV;
+            auto it = ed.rootOf.find(step->GetTrack()->GetTrackID());
+            if (it != ed.rootOf.end() && it->second > 0) {
+                auto r = ed.roots.find(it->second);
+                if (r != ed.roots.end()) r->second.lay[k] += edep / keV;
+            }
+        }
+        return;
+    }
     if (kScoredVolumes.find(volName) == kScoredVolumes.end()) return;
 
     const G4Track* track = step->GetTrack();
@@ -169,6 +194,16 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
         armID = pv->GetCopyNo();
     }
     if (armID < 0 || armID > 3) return;
+    if (layersOn) {   // TAU3: the root's family energy in this arm's scintillators (the gas is not counted)
+        if (volName == "PlasticScint" || volName == "BackScintL" || volName == "BackScintR" || volName == "LiqScint_1") {
+            EventData& ed = fEventAction->GetEventData();
+            auto it = ed.rootOf.find(step->GetTrack()->GetTrackID());
+            if (it != ed.rootOf.end() && it->second > 0) {
+                auto r = ed.roots.find(it->second);
+                if (r != ed.roots.end()) r->second.arm[armID] += edep / MeV;
+            }
+        }
+    }
 
     // Global hit position (midpoint of step)
     G4ThreeVector gpos = 0.5 * (pre->GetPosition() +
@@ -275,7 +310,7 @@ void SteppingAction::RecordConvPair(const G4Step* step) {
     if (trk->GetDefinition()->GetPDGEncoding() != 22) return;   // gammas only
     const G4StepPoint* post = step->GetPostStepPoint();
     const G4VProcess*  proc = post->GetProcessDefinedStep();
-    if (!proc || proc->GetProcessName() != "conv") return;
+    if (!proc || Unwrap(proc->GetProcessName()) != "conv") return;
 
     const std::vector<const G4Track*>* secs = step->GetSecondaryInCurrentStep();
     if (!secs) return;
@@ -303,8 +338,61 @@ void SteppingAction::RecordConvPair(const G4Step* step) {
     cp.ep_ke = ep->GetKineticEnergy() / MeV;
     cp.ep_px = dp.x(); cp.ep_py = dp.y(); cp.ep_pz = dp.z();
     cp.gamma_trackID = trk->GetTrackID();
+    cp.w = em->GetWeight();
     const double coso = std::max(-1.0, std::min(1.0, dm.dot(dp)));
     cp.openingAngle_deg = std::acos(coso) / deg;
 
     fEventAction->GetEventData().convPairs.push_back(cp);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAU3 (lnl_x17 lifetime/layers, 2026-12-16).  Root of a track: the root of its parent if that is a lepton
+// family; otherwise the track itself if it is charged (a primary lepton or muon, or a charged particle made
+// by a photon of a primary γ's family), else 0.  A track's parent always took its first step before the
+// track was created, so the parent is already in rootOf.
+int SteppingAction::VolCode(const std::string& n) {
+    static const std::map<std::string, int> k = {
+        {"LiTarget_Film", 1}, {"LiTarget_Backing", 2}, {"Layer_Scint", 3}, {"Layer_Wrap", 4},
+        {"Layer_EndCap", 5}, {"LiChamber_Wall", 6}, {"LiTarget_Holder", 7}, {"Layer_Frame", 8},
+        {"LiChamber_Vac", 9}, {"Layer_EndAir", 10}, {"LiChamber_Flange", 11}, {"BeamDump", 12}, {"World", 13}};
+    auto it = k.find(n);
+    return it == k.end() ? 0 : it->second;
+}
+
+int SteppingAction::ProcCode(const std::string& p) {
+    static const std::map<std::string, int> k = {
+        {"primary", 0}, {"conv", 1}, {"compt", 2}, {"phot", 3}, {"eIoni", 4}, {"eBrem", 5}, {"annihil", 6}};
+    auto it = k.find(p);
+    return it == k.end() ? 9 : it->second;
+}
+
+void SteppingAction::RegisterRoot(const G4Step* step) {
+    const G4Track* trk = step->GetTrack();
+    EventData& ed = fEventAction->GetEventData();
+    const int tid = trk->GetTrackID(), pid = trk->GetParentID();
+    int r = 0;
+    if (pid > 0) {
+        auto it = ed.rootOf.find(pid);
+        if (it != ed.rootOf.end()) r = it->second;
+    }
+    if (r == 0 && trk->GetDefinition()->GetPDGCharge() != 0) r = tid;
+    ed.rootOf[tid] = r;
+    if (r != tid) return;
+    LayerRoot lr;
+    lr.pdg = trk->GetDefinition()->GetPDGEncoding();
+    const G4StepPoint* pre = step->GetPreStepPoint();
+    const G4VPhysicalVolume* pv = pre->GetPhysicalVolume();
+    if (pv) {
+        lr.vol = VolCode(pv->GetLogicalVolume()->GetName());
+        lr.layer = (lr.vol == 3 || lr.vol == 4 || lr.vol == 2) ? pv->GetCopyNo() : -1;
+    }
+    const G4VProcess* cp = trk->GetCreatorProcess();
+    lr.proc = cp ? ProcCode(Unwrap(cp->GetProcessName())) : 0;
+    const G4ThreeVector v = trk->GetVertexPosition(), d = trk->GetVertexMomentumDirection();
+    lr.x = v.x() / mm; lr.y = v.y() / mm; lr.z = v.z() / mm;
+    lr.dx = d.x(); lr.dy = d.y(); lr.dz = d.z();
+    lr.ke = trk->GetVertexKineticEnergy() / MeV;
+    lr.w = pre->GetWeight();
+    lr.lay.assign(fConfig.layerN, 0.0);
+    ed.roots[tid] = lr;
 }

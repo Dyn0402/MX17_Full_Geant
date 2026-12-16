@@ -14,8 +14,10 @@ public:
     // DetectorConstruction::ConstructSDandField).
     // gammaCut_um overrides the gamma production-cut set in SetCuts (default 100 um).
     // thermalScattering registers G4ThermalNeutrons (S(α,β) for solids).
+    // biasGammaConv wraps the gamma "conv" process for occurrence biasing (--conv-bias, TAU3); the
+    // operators are attached per volume in DetectorConstruction::ConstructSDandField.
     explicit PhysicsList(double biasNCaptureFactor = 1.0, double gammaCut_um = 100.0,
-                         bool thermalScattering = false);
+                         bool thermalScattering = false, bool biasGammaConv = false);
     ~PhysicsList() override = default;
     void SetCuts() override;
 

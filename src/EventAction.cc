@@ -20,6 +20,7 @@ EventAction::EventAction(const SimConfig& cfg, RunAction* runAction)
 void EventAction::BeginOfEventAction(const G4Event* event) {
     fData.Reset();
     fData.eventID = event->GetEventID();
+    if (fConfig.layerN > 0) fData.layE.assign(fConfig.layerN, 0.0);   // TAU3
 }
 
 void EventAction::EndOfEventAction(const G4Event* event) {

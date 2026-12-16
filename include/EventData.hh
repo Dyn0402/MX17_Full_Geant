@@ -3,7 +3,10 @@
 
 #include "HitData.hh"
 #include "G4VUserEventInformation.hh"
+#include <algorithm>
+#include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Carried on the G4Event so generator → EventAction communication is MT-safe.
@@ -46,9 +49,27 @@ struct ConvPair {
     double em_ke = 0.0, em_px = 0.0, em_py = 0.0, em_pz = 0.0;  // e- birth truth
     double ep_ke = 0.0, ep_px = 0.0, ep_py = 0.0, ep_pz = 0.0;  // e+ birth truth
     double openingAngle_deg = 0.0;        // truth e+e- opening angle
+    double w = 1.0;                       // TAU3: weight of the e- (conversion biasing; 1 analog)
     int    gamma_trackID = 0;             // converting γ trackID; HitTree hits of
                                           // the daughters have parentID==this
                                           // (split e-/e+ by the `particle` field)
+};
+
+// TAU3 (--layers): a "root" lepton is a primary charged particle or a charged particle whose ancestors are all
+// photons (a conversion e±, a Compton or photo-electron of a primary γ).  Delta rays, bremsstrahlung photons and
+// their products belong to the root they descend from.  Per root: birth truth and its family's energy in each
+// layer and in each arm's scintillators (SiPM wall, plastics, LS).
+struct LayerRoot {
+    int    pdg = 0;
+    int    vol = 0;        // birth volume code (SteppingAction::VolCode): 1 film, 2 backing, 3 layer, 4 foil, ...
+    int    layer = -1;     // copy number of the birth volume (layer or foil index)
+    int    proc = 0;       // creator process: 0 primary, 1 conv, 2 compt, 3 phot, 4 eIoni, 5 eBrem, 6 annihil, 9 other
+    double x = 0, y = 0, z = 0;       // birth point [mm]
+    double ke = 0;                    // birth kinetic energy [MeV]
+    double dx = 0, dy = 0, dz = 0;    // birth direction
+    double w = 1.0;                   // track weight at birth (conversion biasing)
+    double arm[4] = {0, 0, 0, 0};     // family energy in each arm's scintillators [MeV]
+    std::vector<double> lay;          // family energy in each layer [keV]
 };
 
 struct EventData {
@@ -70,6 +91,10 @@ struct EventData {
     std::string capture_vol;                       // empty = escaped world
     std::string capture_proc;
     double      cap_x = 0.0, cap_y = 0.0, cap_z = 0.0;   // position [mm]
+    // TAU3 layers
+    std::vector<double> layE;                       // energy per layer [keV]
+    std::unordered_map<int, int> rootOf;            // trackID -> root trackID (0 = photon family of a primary γ)
+    std::map<int, LayerRoot> roots;                 // root trackID -> its record
     double      weight = 1.0;                       // track weight at terminal
                                                     // interaction (1/factor if
                                                     // biased; 1.0 analog)
@@ -90,6 +115,9 @@ struct EventData {
         capture_vol.clear();
         capture_proc.clear();
         cap_x = cap_y = cap_z = 0.0;
+        std::fill(layE.begin(), layE.end(), 0.0);
+        rootOf.clear();
+        roots.clear();
         weight = 1.0;
     }
 };

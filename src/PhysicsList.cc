@@ -21,9 +21,10 @@
 #include "G4GenericBiasingPhysics.hh"
 #include "G4ThermalNeutrons.hh"
 #include "G4SystemOfUnits.hh"
+#include "G4EmParameters.hh"
 
 PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
-                         bool thermalScattering)
+                         bool thermalScattering, bool biasGammaConv)
     : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um) {
     SetVerboseLevel(0);
 
@@ -61,9 +62,15 @@ PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
     // (and its restriction to the He3Gas volume) is defined by the operator
     // attached in DetectorConstruction::ConstructSDandField().  Registered only
     // when biasing is requested so analog runs are byte-for-byte unchanged.
-    if (biasNCaptureFactor > 1.0) {
+    if (biasNCaptureFactor > 1.0 || biasGammaConv) {
         auto* biasing = new G4GenericBiasingPhysics();
-        biasing->PhysicsBias("neutron", {"nCapture"});
+        if (biasNCaptureFactor > 1.0) biasing->PhysicsBias("neutron", {"nCapture"});
+        // TAU3 (--conv-bias): the gamma conversion.  The gamma general process would hide "conv" from the
+        // process manager, so it is switched off in biased runs (the same models and cross sections).
+        if (biasGammaConv) {
+            G4EmParameters::Instance()->SetGeneralProcessActive(false);
+            biasing->PhysicsBias("gamma", {"conv"});
+        }
         RegisterPhysics(biasing);
     }
 

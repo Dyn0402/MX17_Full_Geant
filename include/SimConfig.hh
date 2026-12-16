@@ -248,6 +248,42 @@ struct SimConfig {
     double      gammaKillTubeR_mm = 70.0;
     double      gammaKillYmin_mm  = -700.0;
 
+    // ── Thin active layers behind the flat Li target (--layers; lnl_x17 lifetime/layers, run TAU3, 2026-12-16) ──
+    // A stack of N scintillator discs right behind the --backing of the flat target (--target li, --shape flat),
+    // for the ATOMKI-style X17 lifetime measurement: the first layer with a signal gives the decay interval.
+    // Along the beam, from the backing's downstream face: gap, foil, gap, layer 1, gap, foil, gap, layer 2, ...,
+    // layer N, gap, foil (N + 1 wrapping foils, vacuum gaps of layerGap_um on each side of every foil).
+    //   --layers N:t_um          number and thickness of the layers (0 = no stack, the default)
+    //   --layer-mat PVT|PS       G4_PLASTIC_SC_VINYLTOLUENE (default) or G4_POLYSTYRENE
+    //   --layer-r <mm>           active radius of the discs (18)
+    //   --layer-wrap <Mat:um|none> wrapping foil (Mylar:6), --layer-wrap-r <mm> its radius (19.9)
+    //   --layer-gap <um>         vacuum gap on each side of a foil (25)
+    //   --layer-frame <Mat:w_mm> a ring of width w in the plane of each layer, outside layer-r, the layer's
+    //                            thickness (empty = none)
+    //   --layer-endcap <Mat:t_mm:y_mm>  a disc closing the chamber bore at y (upstream face), with air behind it
+    //                            up to the downstream flange (needs --dump none; empty = none)
+    // Scored (with --layers or --layer-endcap): LayerTree, one entry per event: energy per layer, and per "root" lepton (a primary charged
+    // particle or a charged particle whose ancestors are all photons, e.g. a conversion e±) its birth truth,
+    // its family's energy in each layer and in each arm's scintillators.  The HitTree is unchanged.
+    // Volume names: Layer_Scint (copy = layer index), Layer_Wrap (copy = foil index), Layer_Frame, Layer_EndCap,
+    // Layer_EndAir.
+    int         layerN          = 0;
+    double      layerT_um       = 200.0;
+    std::string layerMat        = "PVT";
+    double      layerR_mm       = 18.0;
+    std::string layerWrap       = "Mylar:6";
+    double      layerWrapR_mm   = 19.9;
+    double      layerGap_um     = 25.0;
+    std::string layerFrame;
+    std::string layerEndCap;
+    // --conv-bias group:F[,group:F...] (TAU3): occurrence biasing of the γ conversion ("conv") by F in the
+    // volumes of each group: backing (LiTarget_Backing), layers (Layer_Scint), wrap (Layer_Wrap), endcap
+    // (Layer_EndCap), frame (Layer_Frame), holder (LiTarget_Holder), wall (LiChamber_Wall), film
+    // (LiTarget_Film).  Each conversion there carries the weight 1/F (G4BOptnChangeCrossSection; the γ that cross
+    // without converting carry the non-interaction weight); the weights are in LayerTree r_w and ConvPairTree
+    // weight.  Empty = analog (default; the γ general process is then left as it is).
+    std::string convBias;
+
     // Bare slab (--slab Mat:mm; V1 thermal-scattering check): a disk of radius
     // 50 mm and the given thickness centred at the origin, normal to the beam,
     // in place of any target.  Materials as for the cell.

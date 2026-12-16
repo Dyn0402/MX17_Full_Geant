@@ -42,6 +42,8 @@ private:
     void BuildSlab(G4LogicalVolume* worldLV);   // --slab (V1 check)
     void BuildLiTarget(G4LogicalVolume* worldLV);  // --target li (LNL)
     void BuildLiShape(G4LogicalVolume* worldLV);   // --target li --shape dome|window
+    // --layers / --layer-endcap (TAU3): the stack behind the flat target's backing, in the chamber bore
+    void BuildLayers(G4LogicalVolume* vacLV, G4double yBackEnd, G4double rBore, G4double halfLen);
     struct MechBox { std::string name, kind; double fill, c[3], h[3]; };
     std::vector<MechBox> ReadMechanics() const;                // --mechanics: the CAD table
     void BuildMechanics(G4LogicalVolume* worldLV, const std::vector<MechBox>& boxes);
@@ -64,6 +66,8 @@ private:
     std::vector<G4LogicalVolume*> fCellWallLVs;  // --bias-wall hosts (thin)
     std::vector<G4LogicalVolume*> fCellThickLVs; // --bias-thick hosts
     G4LogicalVolume* fWorldLV       = nullptr;   // --bias-air host
+    // --conv-bias (TAU3) hosts, by group name: backing, layers, wrap, endcap, frame, holder, wall, film
+    std::map<std::string, std::vector<G4LogicalVolume*>> fConvBiasLVs;
 
     std::array<ArmAxes, 4> fArmAxes;
 };

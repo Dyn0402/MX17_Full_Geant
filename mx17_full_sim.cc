@@ -114,6 +114,10 @@ static void PrintUsage() {
               << "  --win-glue <mm> (0.1)  --win-endpiece <Mat:t_mm:len_mm[:r_mm]|none> (Al:0.5:55)\n"
               << "  --win-plate <Mat:t_mm:r_out_mm>  flange plate in the window plane (wide adapter)\n"
               << "  --line <Mat:rin:rout:y0:y1[,...]>  coaxial beam-line tubes (mm)\n"
+              << "  --layers <N:t_um>    stack of N active layers behind the flat target's backing (TAU3; 0 = none)\n"
+              << "  --layer-mat PVT|PS  --layer-r <mm> (18)  --layer-wrap <Mat:um|none> (Mylar:6)  --layer-wrap-r <mm> (19.9)\n"
+              << "  --layer-gap <um> (25, each side of a foil)  --layer-frame <Mat:w_mm>  --layer-endcap <Mat:t_mm:y_mm>\n"
+              << "  --conv-bias <group:F,...>  bias the gamma conversion by F in backing|layers|wrap|endcap|frame|holder|wall|film\n"
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
               << "                   (event_type 3, inv_mass = Eγ)\n"
@@ -340,6 +344,19 @@ int main(int argc, char** argv) {
             if (v.size() >= 2) config.gammaKillTubeR_mm = v[1];
             if (v.size() >= 3) config.gammaKillYmin_mm = v[2];
         }
+        else if (a == "--layers"      && i+1<argc) {   // N:t_um
+            std::string v = argv[++i]; const auto c = v.find(':');
+            config.layerN = std::stoi(v.substr(0, c));
+            if (c != std::string::npos) config.layerT_um = std::stod(v.substr(c + 1));
+        }
+        else if (a == "--layer-mat"   && i+1<argc) config.layerMat      = argv[++i];
+        else if (a == "--layer-r"     && i+1<argc) config.layerR_mm     = std::stod(argv[++i]);
+        else if (a == "--layer-wrap"  && i+1<argc) config.layerWrap     = argv[++i];
+        else if (a == "--layer-wrap-r" && i+1<argc) config.layerWrapR_mm = std::stod(argv[++i]);
+        else if (a == "--layer-gap"   && i+1<argc) config.layerGap_um   = std::stod(argv[++i]);
+        else if (a == "--layer-frame" && i+1<argc) config.layerFrame    = argv[++i];
+        else if (a == "--layer-endcap" && i+1<argc) config.layerEndCap  = argv[++i];
+        else if (a == "--conv-bias"   && i+1<argc) config.convBias      = argv[++i];
         else if (a == "--shape"       && i+1<argc) config.liShape    = argv[++i];
         else if (a == "--dome"        && i+1<argc) config.liDome     = argv[++i];
         else if (a == "--ogive"       && i+1<argc) config.liOgive    = argv[++i];
@@ -390,6 +407,19 @@ int main(int argc, char** argv) {
                   << ", spot sigma " << config.liSpotSigma_mm << " mm"
                   << (config.liTargetY_mm != 0 ? ", target at y=" + std::to_string(config.liTargetY_mm) + " mm" : "")
                   << "\n";
+    if (config.liTarget && config.layerN > 0)
+        std::cout << "  Layers   : " << config.layerN << " x " << config.layerT_um << " um " << config.layerMat
+                  << ", r=" << config.layerR_mm << " mm, wrap " << config.layerWrap << " (r=" << config.layerWrapR_mm
+                  << " mm), gaps " << config.layerGap_um << " um"
+                  << (config.layerFrame.empty() ? std::string() : ", frame " + config.layerFrame) << "\n";
+    if (config.liTarget && !config.layerEndCap.empty())
+        std::cout << "  End cap  : " << config.layerEndCap << " (air behind)\n";
+    if (!config.convBias.empty())
+        std::cout << "  Conv bias: " << config.convBias << "\n";
+    if ((config.layerN > 0 || !config.layerEndCap.empty()) && (!config.liTarget || config.liShape != "flat")) {
+        std::cerr << "--layers / --layer-endcap need --target li with the flat shape\n";
+        return 1;
+    }
     if (config.liTarget && (config.cellTarget || config.neutronMode)) {
         std::cerr << "--target li is for pairs, --gamma-lines, --single or --cosmic, not neutron beams\n";
         return 1;
@@ -448,7 +478,8 @@ int main(int argc, char** argv) {
         std::max({config.biasNCaptureFactor, config.biasWallFactor, config.biasAirFactor,
                   config.biasThickFactor}),
         config.gammaCut_um,
-                                                      config.thermalScattering == 1));
+                                                      config.thermalScattering == 1,
+                                                      !config.convBias.empty()));
     runManager->SetUserInitialization(new ActionInitialization(config, detCon));
     runManager->Initialize();
 

@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <sstream>
 #include <cstdio>
+#include <vector>
 
 #ifdef USE_ROOT
 #include "TFile.h"
@@ -73,6 +74,15 @@ struct RunAction::Impl {
     Double_t c_ep_ke, c_ep_px, c_ep_py, c_ep_pz;
     Double_t c_openingAngle;                 // truth e+e- opening angle [deg]
     Int_t    c_gamma_trackID;                // converting γ trackID (HitTree join)
+
+    // LayerTree (TAU3, --layers): one entry per event
+    TTree* layTree = nullptr;
+    Int_t  l_eventID;
+    std::vector<double> l_layE;                       // energy per layer [keV]
+    std::vector<int>    r_tid, r_pdg, r_vol, r_layer, r_proc;
+    std::vector<double> r_x, r_y, r_z, r_ke, r_dx, r_dy, r_dz, r_w;
+    std::vector<double> r_arm;                        // 4 per root [MeV]
+    std::vector<double> r_lay;                        // layerN per root [keV]
 #else
     std::ofstream hitFile;
     std::ofstream evtFile;
@@ -189,6 +199,28 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->convTree->Branch("ep_pz",        &fImpl->c_ep_pz);
     fImpl->convTree->Branch("openingAngle", &fImpl->c_openingAngle);
     fImpl->convTree->Branch("gamma_trackID", &fImpl->c_gamma_trackID);
+
+    if (fConfig.layerN > 0 || !fConfig.layerEndCap.empty()) {   // TAU3 (layers or the end cap)
+        auto* L = fImpl.get();
+        L->layTree = new TTree("LayerTree", "TAU3: per-event layer energies and root leptons");
+        L->layTree->Branch("eventID", &L->l_eventID);
+        L->layTree->Branch("lay_e",   &L->l_layE);
+        L->layTree->Branch("r_tid",   &L->r_tid);
+        L->layTree->Branch("r_pdg",   &L->r_pdg);
+        L->layTree->Branch("r_vol",   &L->r_vol);
+        L->layTree->Branch("r_layer", &L->r_layer);
+        L->layTree->Branch("r_proc",  &L->r_proc);
+        L->layTree->Branch("r_x",     &L->r_x);
+        L->layTree->Branch("r_y",     &L->r_y);
+        L->layTree->Branch("r_z",     &L->r_z);
+        L->layTree->Branch("r_ke",    &L->r_ke);
+        L->layTree->Branch("r_dx",    &L->r_dx);
+        L->layTree->Branch("r_dy",    &L->r_dy);
+        L->layTree->Branch("r_dz",    &L->r_dz);
+        L->layTree->Branch("r_w",     &L->r_w);
+        L->layTree->Branch("r_arm",   &L->r_arm);
+        L->layTree->Branch("r_lay",   &L->r_lay);
+    }
 
     G4cout << "RunAction: Opened " << fname << G4endl;
 
@@ -307,7 +339,7 @@ void RunAction::RecordEvent(const EventData& data) {
     if (fImpl->convTree) {
         for (const auto& c : data.convPairs) {
             fImpl->c_eventID      = data.eventID;
-            fImpl->c_weight       = data.weight;
+            fImpl->c_weight       = fConfig.convBias.empty() ? data.weight : c.w;
             fImpl->c_neutron_E_eV = data.neutron_E_eV;
             std::strncpy(fImpl->c_capture_vol, data.capture_vol.c_str(), 31);
             fImpl->c_capture_vol[31] = '\0';
@@ -323,6 +355,27 @@ void RunAction::RecordEvent(const EventData& data) {
             fImpl->c_gamma_trackID = c.gamma_trackID;
             fImpl->convTree->Fill();
         }
+    }
+
+    if (fImpl->layTree) {   // TAU3: roots with any energy in a layer or an arm's scintillators
+        auto* L = fImpl.get();
+        L->l_eventID = data.eventID;
+        L->l_layE = data.layE;
+        for (auto* v : {&L->r_tid, &L->r_pdg, &L->r_vol, &L->r_layer, &L->r_proc}) v->clear();
+        for (auto* v : {&L->r_x, &L->r_y, &L->r_z, &L->r_ke, &L->r_dx, &L->r_dy, &L->r_dz, &L->r_w, &L->r_arm, &L->r_lay})
+            v->clear();
+        for (const auto& [tid, r] : data.roots) {
+            double tot = r.arm[0] + r.arm[1] + r.arm[2] + r.arm[3];
+            for (double e : r.lay) tot += e;
+            if (tot <= 0) continue;
+            L->r_tid.push_back(tid); L->r_pdg.push_back(r.pdg); L->r_vol.push_back(r.vol);
+            L->r_layer.push_back(r.layer); L->r_proc.push_back(r.proc);
+            L->r_x.push_back(r.x); L->r_y.push_back(r.y); L->r_z.push_back(r.z); L->r_ke.push_back(r.ke);
+            L->r_dx.push_back(r.dx); L->r_dy.push_back(r.dy); L->r_dz.push_back(r.dz); L->r_w.push_back(r.w);
+            for (double e : r.arm) L->r_arm.push_back(e);
+            for (double e : r.lay) L->r_lay.push_back(e);
+        }
+        L->layTree->Fill();
     }
 
 #else

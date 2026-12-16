@@ -23,6 +23,7 @@
 #include "DetectorConstruction.hh"
 #include "SensitiveDetector.hh"
 #include "NCaptureBiasingOperator.hh"
+#include "GammaConvBiasingOperator.hh"
 #include "MX17ModuleGeometry.hh"
 
 #include "G4NistManager.hh"
@@ -936,6 +937,23 @@ void DetectorConstruction::ConstructSDandField() {
         G4cout << "DetectorConstruction: nCapture biased ×" << fConfig.biasThickFactor
                << " in " << fCellThickLVs.size() << " thick cell volumes" << G4endl;
     }
+    // TAU3: occurrence biasing of the gamma conversion, one operator per volume group (--conv-bias group:F,...)
+    if (!fConfig.convBias.empty()) {
+        std::stringstream ss(fConfig.convBias);
+        for (std::string item; std::getline(ss, item, ',');) {
+            const auto c = item.find(':');
+            const std::string grp = item.substr(0, c);
+            const double f = std::stod(item.substr(c + 1));
+            auto it = fConvBiasLVs.find(grp);
+            if (it == fConvBiasLVs.end() || it->second.empty())
+                throw std::runtime_error("--conv-bias: no volumes in group '" + grp + "'");
+            if (f <= 1.0) continue;
+            auto* op = new GammaConvBiasingOperator("ConvBias_" + grp, f);
+            for (auto* lv : it->second) op->AttachTo(lv);
+            G4cout << "DetectorConstruction: gamma conversion biased x" << f << " in " << grp << " ("
+                   << it->second.size() << " volumes)" << G4endl;
+        }
+    }
     if (fConfig.biasAirFactor > 1.0 && fWorldLV) {
         auto* op = new NCaptureBiasingOperator(fConfig.biasAirFactor);
         op->AttachTo(fWorldLV);
@@ -988,6 +1006,9 @@ G4Material* DetectorConstruction::CellMat(const std::string& name) {
         return m;
     }
     if (name == "Mylar")  return nist->FindOrBuildMaterial("G4_MYLAR");
+    // TAU3 thin scintillator layers
+    if (name == "PVT")    return nist->FindOrBuildMaterial("G4_PLASTIC_SC_VINYLTOLUENE");
+    if (name == "PS")     return nist->FindOrBuildMaterial("G4_POLYSTYRENE");
     // LNL target region: natural-Li compounds (NIST densities: Li₂O 2.013,
     // LiF 2.635, Li 0.534 g/cm³), backings and the beam dump.
     if (name == "Li2O")   return nist->FindOrBuildMaterial("G4_LITHIUM_OXIDE");
@@ -1318,6 +1339,7 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
     // chamber: wall tube, flanges, vacuum bore
     auto* wallLV = new G4LogicalVolume(new G4Tubs("LiChamber_Wall", rB, rB + tW, H, 0, twopi),
                                        CellMat(wallMat), "LiChamber_Wall");
+    fConvBiasLVs["wall"].push_back(wallLV);
     vis(wallLV, 0.3, 0.3, 0.3, 0.4);
     new G4PVPlacement(rot, G4ThreeVector(), wallLV, "LiChamber_Wall", worldLV, false, 0, true);
     auto* flUpLV = new G4LogicalVolume(new G4Tubs("LiChamber_Flange", c.liFlangeHoleR_mm*mm, rB + tW, tF/2, 0, twopi),
@@ -1347,6 +1369,7 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
     auto* filmLV = new G4LogicalVolume(new G4Tubs("LiTarget_Film", 0, rDisk, tFilm/2, 0, twopi),
                                        filmMat, "LiTarget_Film");
     vis(filmLV, 0.9, 0.2, 0.2, 0.9);
+    fConvBiasLVs["film"].push_back(filmLV);
     const G4double yT = c.liTargetY_mm * mm;     // --target-y: the stack moves, the chamber does not
     new G4PVPlacement(nullptr, atZ(yT - tFilm/2), filmLV, "LiTarget_Film", vacLV, false, 0, true);
     G4double z = yT;
@@ -1362,11 +1385,13 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
             auto* lv = new G4LogicalVolume(new G4Tubs("LiTarget_Backing", 0, rDisk, t/2, 0, twopi),
                                            CellMat(bk.first), "LiTarget_Backing");
             vis(lv, 0.75, 0.75, 0.8, 0.8);
+            fConvBiasLVs["backing"].push_back(lv);
             new G4PVPlacement(nullptr, atZ(z + t/2), lv, "LiTarget_Backing", vacLV, false, iL++, true);
             z += t;
             backDesc += (backDesc.empty() ? "" : " + ") + bk.first + " " + std::to_string(bk.second) + " um";
         }
     }
+    const G4double yBackEnd = z;     // TAU3: the stack starts at the backing's downstream face
     if (c.liHolder != "none") {
         const auto hd = ParseLayers(c.liHolder).at(0);
         const G4double t = hd.second * mm;
@@ -1374,6 +1399,7 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
                                                   c.liHolderRout_mm*mm, t/2, 0, twopi),
                                        CellMat(hd.first), "LiTarget_Holder");
         vis(lv, 0.6, 0.6, 0.6, 0.8);
+        fConvBiasLVs["holder"].push_back(lv);
         new G4PVPlacement(nullptr, atZ(z + t/2), lv, "LiTarget_Holder", vacLV, false, 0, true);
         holdDesc = hd.first + " " + std::to_string(hd.second) + " mm, r=[" +
                    std::to_string(c.liHolderRin_mm) + ", " + std::to_string(c.liHolderRout_mm) + "] mm";
@@ -1391,6 +1417,8 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
         dumpDesc = dp.first + " " + std::to_string(dp.second) + " mm at y=" + std::to_string(c.liDumpDist_mm) + " mm";
     }
 
+    if (c.layerN > 0 || !c.layerEndCap.empty()) BuildLayers(vacLV, yBackEnd, rB, H);
+
     G4cout << "\n=== X17 Full-Experiment Geometry ===" << G4endl;
     G4cout << "  Beam axis    : +Y (protons, not tracked)" << G4endl;
     G4cout << "  Li target    : " << film.first << " " << film.second << " ug/cm2 = "
@@ -1403,6 +1431,111 @@ void DetectorConstruction::BuildLiTarget(G4LogicalVolume* worldLV) {
            << " (upstream hole r=" << c.liFlangeHoleR_mm << " mm)" << G4endl;
     G4cout << "  Beam dump    : " << dumpDesc << G4endl;
     G4cout << "  Beam spot    : sigma=" << c.liSpotSigma_mm << " mm (pair / gamma vertices)" << G4endl;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAU3 (lnl_x17 lifetime/layers, 2026-12-16): thin active layers behind the flat target's backing, and the end
+// cap closing the chamber bore.  Built in the bore frame (local z = world y), daughters of LiChamber_Vac.
+// From the backing's downstream face yBackEnd: gap, foil 0, gap, layer 0, gap, foil 1, gap, layer 1, ...,
+// layer N-1, gap, foil N.  The holder (an annulus at r >= liHolderRin) is radially outside the foils.
+void DetectorConstruction::BuildLayers(G4LogicalVolume* vacLV, G4double yBackEnd, G4double rBore, G4double halfLen) {
+    const auto& c = fConfig;
+    auto atZ = [](G4double z) { return G4ThreeVector(0, 0, z); };
+    auto vis = [](G4LogicalVolume* lv, G4double r, G4double g, G4double b, G4double a) {
+        lv->SetVisAttributes(new G4VisAttributes(G4Color(r, g, b, a)));
+    };
+    std::ostringstream log;
+    G4double yEnd = yBackEnd;
+    if (c.layerN > 0) {
+        const G4double t = c.layerT_um * um, gap = c.layerGap_um * um, R = c.layerR_mm * mm;
+        G4double tFoil = 0, rFoil = c.layerWrapR_mm * mm;
+        G4Material* foilMat = nullptr;
+        if (c.layerWrap != "none" && !c.layerWrap.empty()) {
+            const auto wf = ParseLayers(c.layerWrap).at(0);
+            foilMat = CellMat(wf.first);
+            tFoil = wf.second * um;
+        }
+        if (c.layerMat != "PVT" && c.layerMat != "PS")
+            throw std::runtime_error("layers: --layer-mat must be PVT or PS");
+        G4double wFrame = 0;
+        G4Material* frameMat = nullptr;
+        if (!c.layerFrame.empty()) {
+            const auto fr = ParseLayers(c.layerFrame).at(0);
+            frameMat = CellMat(fr.first);
+            wFrame = fr.second * mm;
+        }
+        if (R > rFoil && tFoil > 0) throw std::runtime_error("layers: the foil radius must cover the layers");
+        if (std::max({R + wFrame, rFoil}) > c.liHolderRin_mm * mm - 1e-3 * mm && c.liHolder != "none")
+            throw std::runtime_error("layers: the stack must fit inside the holder's inner radius");
+        auto* scLV = new G4LogicalVolume(new G4Tubs("Layer_Scint", 0, R, t/2, 0, twopi), CellMat(c.layerMat),
+                                         "Layer_Scint");
+        vis(scLV, 0.2, 0.8, 0.3, 0.9);
+        fConvBiasLVs["layers"].push_back(scLV);
+        G4LogicalVolume* foilLV = nullptr;
+        if (foilMat) {
+            foilLV = new G4LogicalVolume(new G4Tubs("Layer_Wrap", 0, rFoil, tFoil/2, 0, twopi), foilMat, "Layer_Wrap");
+            vis(foilLV, 0.8, 0.8, 0.9, 0.5);
+            fConvBiasLVs["wrap"].push_back(foilLV);
+        }
+        G4LogicalVolume* frLV = nullptr;
+        if (frameMat) {
+            frLV = new G4LogicalVolume(new G4Tubs("Layer_Frame", R + 1e-3 * mm, R + wFrame, t/2, 0, twopi), frameMat,
+                                       "Layer_Frame");
+            vis(frLV, 0.4, 0.4, 0.4, 0.8);
+            fConvBiasLVs["frame"].push_back(frLV);
+        }
+        G4double y = yBackEnd;
+        auto foil = [&](int j) {
+            if (!foilLV) { y += gap; return; }
+            y += gap;
+            new G4PVPlacement(nullptr, atZ(y + tFoil/2), foilLV, "Layer_Wrap", vacLV, false, j, true);
+            log << "    foil " << j << ": y = " << y/mm << " .. " << (y + tFoil)/mm << " mm\n";
+            y += tFoil + gap;
+        };
+        for (int k = 0; k < c.layerN; ++k) {
+            foil(k);
+            new G4PVPlacement(nullptr, atZ(y + t/2), scLV, "Layer_Scint", vacLV, false, k, true);
+            if (frLV) new G4PVPlacement(nullptr, atZ(y + t/2), frLV, "Layer_Frame", vacLV, false, k, true);
+            log << "    layer " << k << ": y = " << y/mm << " .. " << (y + t)/mm << " mm\n";
+            y += t;
+        }
+        if (foilLV) {
+            y += gap;
+            new G4PVPlacement(nullptr, atZ(y + tFoil/2), foilLV, "Layer_Wrap", vacLV, false, c.layerN, true);
+            log << "    foil " << c.layerN << ": y = " << y/mm << " .. " << (y + tFoil)/mm << " mm\n";
+            y += tFoil;
+        }
+        yEnd = y;
+    }
+    if (!c.layerEndCap.empty()) {
+        std::stringstream ss(c.layerEndCap);
+        std::string m, ts, ys;
+        std::getline(ss, m, ':'); std::getline(ss, ts, ':'); std::getline(ss, ys, ':');
+        const G4double t = std::stod(ts) * mm, y0 = std::stod(ys) * mm;
+        if (y0 <= yEnd + 1e-3 * mm || y0 + t >= halfLen - 1 * mm)
+            throw std::runtime_error("layers: the end cap must sit behind the stack and inside the chamber");
+        if (c.liDump != "none") throw std::runtime_error("layers: --layer-endcap needs --dump none");
+        if (c.liHolder != "none") {
+            const auto hd = ParseLayers(c.liHolder).at(0);
+            if (y0 <= yBackEnd + hd.second * mm) throw std::runtime_error("layers: the end cap overlaps the holder");
+        }
+        auto* capLV = new G4LogicalVolume(new G4Tubs("Layer_EndCap", 0, rBore - 0.01 * mm, t/2, 0, twopi), CellMat(m),
+                                          "Layer_EndCap");
+        vis(capLV, 0.7, 0.7, 0.75, 0.7);
+        fConvBiasLVs["endcap"].push_back(capLV);
+        new G4PVPlacement(nullptr, atZ(y0 + t/2), capLV, "Layer_EndCap", vacLV, false, 0, true);
+        const G4double a0 = y0 + t, hl = (halfLen - a0) / 2;
+        auto* airLV = new G4LogicalVolume(new G4Tubs("Layer_EndAir", 0, rBore - 0.01 * mm, hl, 0, twopi), CellMat("Air"),
+                                          "Layer_EndAir");
+        airLV->SetVisAttributes(G4VisAttributes::GetInvisible());
+        new G4PVPlacement(nullptr, atZ(a0 + hl), airLV, "Layer_EndAir", vacLV, false, 0, true);
+        log << "    end cap " << m << " " << t/mm << " mm: y = " << y0/mm << " .. " << (y0 + t)/mm
+            << " mm, r = " << (rBore - 0.01 * mm)/mm << " mm; air behind to y = " << halfLen/mm << " mm\n";
+    }
+    G4cout << "  TAU3 layers  : " << c.layerN << " x " << c.layerT_um << " um " << c.layerMat << ", r = "
+           << c.layerR_mm << " mm, wrap " << c.layerWrap << " (r = " << c.layerWrapR_mm << " mm), gaps "
+           << c.layerGap_um << " um" << (c.layerFrame.empty() ? std::string() : ", frame " + c.layerFrame) << "\n"
+           << log.str() << G4endl;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

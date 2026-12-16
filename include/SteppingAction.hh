@@ -33,6 +33,13 @@ private:
     // event's convPairs.  Neutron mode only (Al capture-γ background).
     void RecordConvPair(const G4Step* step);
 
+    // TAU3 (--layers): root-lepton bookkeeping at each track's first step, and the layer scoring.
+    void RegisterRoot(const G4Step* step);
+public:
+    static int VolCode(const std::string& lvName);
+    static int ProcCode(const std::string& procName);
+private:
+
     const SimConfig&                    fConfig;
     EventAction*                        fEventAction;
     const std::array<ArmAxes, 4>&       fArmAxes;
