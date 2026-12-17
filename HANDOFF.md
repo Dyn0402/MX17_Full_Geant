@@ -1,5 +1,19 @@
 # Handoff
 
+## n_TOF gas: ArIso9010 (Ar/iC4H10 90/10) — 2026-12-17 (dylan-MS-7C84)
+
+**Resume:** done. n_TOF simulations must pass `-g ArIso9010`.
+
+- `-g ArIso` is the 95/5 cosmic-bench gas. The n_TOF production gas is Ar/iC4H10 90/10 (nTof_x17
+  `docs/detector_spec/DECISIONS_LEDGER_2026-12-17.md` §6). Every n_TOF neutron library before 2026-12-17
+  (October `neutrons_thermal_ear2_L19p5`, the G4LIB1216 tests) ran 95/5: drift-gas density 2.2 % low.
+- New mixtures `ArIso9010` (90/10) and `ArCO2Iso` (93/5/2, the SPS CO2 epoch and the planned LNL gas).
+  `ArIso` is unchanged, and so is the default gas.
+- Every run now prints the gas volume fractions and the MX17 module as built (window, cathode, cage rings,
+  mesh, pillars, resistive strips, board stack, back structure) and the mesh-plane distance from the beam
+  axis per arm, so a frozen binary can be checked from its own log against the ledger.
+- The gas is still declared at 1 atm and 20 C; CERN ambient is ~0.95 atm (not decided, see the ledger audit).
+
 ## B4C slab (July target) — updated 2026-10-20 (dylan-Yoga)
 
 **Resume:** Done; used by nTof_x17/ntof_b4c_target. Nothing pending here.

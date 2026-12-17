@@ -27,10 +27,17 @@ const std::vector<Mixture>& Mixtures() {
         {"ArCF4", {{"Ar", 0.90}, {"CF4", 0.10}}},
         {"HeEth", {{"He", 0.965}, {"C2H6", 0.035}}},
         {"ArCO2", {{"Ar", 0.70}, {"CO2", 0.30}}},
-        {"ArIso", {{"Ar", 0.95}, {"iC4H10", 0.05}}},
+        {"ArIso", {{"Ar", 0.95}, {"iC4H10", 0.05}}},          // cosmic bench, June/July 2026
+        // n_TOF production runs (run_69 onward and the July production): Ar/iC4H10 90/10
+        // (nTof_x17 docs/detector_spec/DECISIONS_LEDGER_2026-12-17.md §6). Added 2026-12-17;
+        // every n_TOF library before it ran "ArIso", which is the 95/5 bench gas.
+        {"ArIso9010", {{"Ar", 0.90}, {"iC4H10", 0.10}}},
+        // SPS H4 CO2 epoch (runs 53-58, run 59 beam part): ATLAS NSW Ar/CO2/iC4H10 93/5/2
+        // (Dylan, 2026-11-20); also the planned LNL gas. Never 95/3/2.
+        {"ArCO2Iso", {{"Ar", 0.93}, {"CO2", 0.05}, {"iC4H10", 0.02}}},
         {"NeIso", {{"Ne", 0.95}, {"iC4H10", 0.05}}},
         {"NeCF4", {{"Ne", 0.90}, {"CF4", 0.10}}},
-        {"ArCF4Iso", {{"Ar", 0.88}, {"CF4", 0.10}, {"iC4H10", 0.02}}},
+        {"ArCF4Iso", {{"Ar", 0.88}, {"CF4", 0.10}, {"iC4H10", 0.02}}},  // SPS CF4 epoch (runs 61-72)
         {"ArCF4CO2", {{"Ar", 0.45}, {"CF4", 0.40}, {"CO2", 0.15}}},
         {"PureCF4", {{"CF4", 1.0}}},
         {"PureAr", {{"Ar", 1.0}}},

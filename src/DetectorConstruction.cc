@@ -479,6 +479,52 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     }   // capsule
     G4cout << "  Gas mixture  : " << fConfig.gas
            << "  (rho=" << matGas->GetDensity()/(mg/cm3) << " mg/cm3)" << G4endl;
+    {   // Volume fractions, so every log states the gas it ran (2026-12-17: the n_TOF
+        // libraries until then ran "ArIso" = 95/5, while the n_TOF gas is 90/10).
+        G4cout << "  Gas (vol.)   :";
+        for (const auto& [c, f] : gas::FindMixture(fConfig.gas).parts)
+            G4cout << " " << c << " " << f;
+        G4cout << "  at " << gas::kTemperatureK << " K, " << gas::kPressurePa << " Pa" << G4endl;
+    }
+    {   // The MX17 module as built (shared/MX17ModuleGeometry.hh), so a frozen binary can be
+        // checked against the ground-truth ledger from its own log (added 2026-12-17).
+        const auto& s = mmSpec;
+        double wMesh = -1.0, meshRho = 0.0;
+        for (const auto& pc : mmModule.pieces)
+            if (pc.advance && pc.lv->GetName() == "Micromesh") {
+                wMesh   = pc.pos.z() - pc.thick / 2.0;
+                meshRho = pc.lv->GetMaterial()->GetDensity();
+            }
+        const G4Material* l3 = G4Material::GetMaterial("MX17PCBCuOuter_L3", false);
+        G4cout << "  MX17 module  : window " << s.winMylar_um << " um mylar + " << s.winAl_um
+               << " um Al (" << (s.winAlOutside ? "outside" : "drift side") << "), gap "
+               << s.flangeGap_mm << " mm; cathode " << s.cathKapton_um << " um kapton + "
+               << s.cathCu_um << " um Cu; drift " << s.drift_mm << " mm" << G4endl
+               << "                 cage " << s.cageThick_mm << " mm FR4, " << s.cageRingN << " rings "
+               << s.cageRingCu_um << " um Cu x " << s.cageRingW_mm << " mm from " << s.cageRing1_mm
+               << " mm, pitch " << s.cageRingPitch_mm << " mm" << G4endl
+               << "                 mesh wire " << s.meshWire_um << " um open " << s.meshOpen_um
+               << " um, " << s.meshThick_um << " um thick, rho_eff " << meshRho/(g/cm3) << " g/cm3"
+               << "; amp " << s.amp_um << " um; pillars D " << s.pillarD_mm << " mm on "
+               << s.pillarPitch_mm << " mm, " << s.pillarN << "x" << s.pillarN << G4endl
+               << "                 ESL strips " << s.pasteStripW_mm*1000 << " on " << s.pasteStripPitch_mm*1000
+               << " um, " << s.paste_um << " um thick, " << MX17::ResistStripCount(s) << " strips"
+               << (s.patternedResist ? " (real strips)" : " (slab)") << G4endl
+               << "                 board: polyimide " << s.pcbKapton_um << " um, Cu";
+        for (double t : s.pcbCuThick_um) G4cout << " " << t;
+        G4cout << " um, diel";
+        for (double t : s.pcbDielThick_um) G4cout << " " << t;
+        G4cout << " um, back polyimide " << s.pcbBackKapton_um << " um; L3 outer rho "
+               << (l3 ? l3->GetDensity()/(g/cm3) : 0.0) << " g/cm3"
+               << (s.patternedReadout ? "; real 512x512 pads" : "; homogenized readout") << G4endl
+               << "                 rohacell " << s.rohacell_mm << " mm, back foil " << s.backMylar_um
+               << " um mylar + " << s.backAl_um << " um Al, plate " << s.plate_mm << " mm (aperture "
+               << s.plateAp_mm << " mm), M1 cards " << s.feThick_mm << " mm, bulge " << s.bulgeSag_mm
+               << " mm" << G4endl
+               << "                 mesh plane at " << wMesh/mm << " mm behind the window face: "
+               << (distX + wMesh)/mm << " mm from the beam axis on B/D, " << (distZ + wMesh)/mm
+               << " mm on A/C" << G4endl;
+    }
     G4cout << "  Stack depth  : " << stackDepth/cm << " cm" << G4endl;
     G4cout << "  LS vessel    : slab " << 2*lsUo/cm << "x" << 2*lsVo/cm << " cm, "
            << 2*lsTo/mm << " mm + bulge domes h=" << hCap/mm << " mm/side; "
