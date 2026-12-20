@@ -31,7 +31,7 @@ struct RunAction::Impl {
     Int_t    h_eventID, h_trackID, h_parentID, h_armID;
     Char_t   h_detType[32], h_particle[32];
     Double_t h_u, h_v, h_w;
-    Double_t h_edep, h_ke, h_time;
+    Double_t h_edep, h_evis, h_ke, h_time;
     Double_t h_gx, h_gy, h_gz;
     Double_t h_px, h_py, h_pz;
     Char_t   h_origin_vol[32];              // birth volume of the track
@@ -128,6 +128,7 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->hitTree->Branch("v",        &fImpl->h_v);
     fImpl->hitTree->Branch("w",        &fImpl->h_w);
     fImpl->hitTree->Branch("edep",     &fImpl->h_edep);
+    fImpl->hitTree->Branch("evis",     &fImpl->h_evis);     // eV, Birks (0 in the gas)
     fImpl->hitTree->Branch("ke",       &fImpl->h_ke);
     fImpl->hitTree->Branch("time",     &fImpl->h_time);
     fImpl->hitTree->Branch("gx",       &fImpl->h_gx);
@@ -200,7 +201,7 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->convTree->Branch("openingAngle", &fImpl->c_openingAngle);
     fImpl->convTree->Branch("gamma_trackID", &fImpl->c_gamma_trackID);
 
-    if (fConfig.layerN > 0 || !fConfig.layerEndCap.empty()) {   // TAU3 (layers or the end cap)
+    if (fConfig.LayerTruth()) {   // TAU3 (layers or the end cap), R20 (--conv-bias, --layer-truth)
         auto* L = fImpl.get();
         L->layTree = new TTree("LayerTree", "TAU3: per-event layer energies and root leptons");
         L->layTree->Branch("eventID", &L->l_eventID);
@@ -324,6 +325,7 @@ void RunAction::RecordEvent(const EventData& data) {
         std::strncpy(fImpl->h_particle, h.particle, 31); fImpl->h_particle[31] = '\0';
         fImpl->h_u    = h.u;   fImpl->h_v = h.v;   fImpl->h_w = h.w;
         fImpl->h_edep = h.edep;
+        fImpl->h_evis = h.evis;
         fImpl->h_ke   = h.ke;
         fImpl->h_time = h.time;
         fImpl->h_gx   = h.gx; fImpl->h_gy = h.gy; fImpl->h_gz = h.gz;

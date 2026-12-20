@@ -17,7 +17,7 @@ struct ArmAxes;
 class SteppingAction : public G4UserSteppingAction {
 public:
     SteppingAction(const SimConfig& cfg, EventAction* eventAction,
-                   const std::array<ArmAxes, 4>& armAxes);
+                   const std::array<ArmAxes, 5>& armAxes);
     ~SteppingAction() override = default;
 
     void UserSteppingAction(const G4Step* step) override;
@@ -42,7 +42,7 @@ private:
 
     const SimConfig&                    fConfig;
     EventAction*                        fEventAction;
-    const std::array<ArmAxes, 4>&       fArmAxes;
+    const std::array<ArmAxes, 5>&       fArmAxes;
 
     std::ofstream  fTrajFile;
     bool           fTrajOpenTried = false;

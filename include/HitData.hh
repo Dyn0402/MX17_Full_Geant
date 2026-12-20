@@ -14,6 +14,7 @@ struct HitData {
     double v    = 0.0;  // local: along beam (Y)       [mm]
     double w    = 0.0;  // local: depth into volume     [mm]
     double edep = 0.0;  // energy deposited             [eV]
+    double evis = 0.0;  // quenched (Birks) energy      [eV]
     double ke   = 0.0;  // kinetic energy at step start [MeV]
     double time = 0.0;  // global time                  [ns]
     double gx   = 0.0;  // global hit position          [mm]

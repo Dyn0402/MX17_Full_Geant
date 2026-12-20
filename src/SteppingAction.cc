@@ -15,6 +15,8 @@
 #include "G4SystemOfUnits.hh"
 #include "G4ParticleDefinition.hh"
 #include "G4VProcess.hh"
+#include "G4LossTableManager.hh"
+#include "G4EmSaturation.hh"
 #include "G4Threading.hh"
 
 #include <cstring>
@@ -51,7 +53,7 @@ const std::set<std::string> SteppingAction::kTrajParticles = {
 };
 
 SteppingAction::SteppingAction(const SimConfig& cfg, EventAction* eventAction,
-                                const std::array<ArmAxes, 4>& armAxes)
+                                const std::array<ArmAxes, 5>& armAxes)
     : G4UserSteppingAction(), fConfig(cfg),
       fEventAction(eventAction), fArmAxes(armAxes) {}
 
@@ -149,7 +151,7 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
     }
 
     // TAU3: root bookkeeping (only with --layers; analog runs untouched)
-    const bool layersOn = fConfig.layerN > 0 || !fConfig.layerEndCap.empty();   // TAU3 mode
+    const bool layersOn = fConfig.LayerTruth();   // TAU3 mode
     if (layersOn && step->GetTrack()->GetCurrentStepNumber() == 1) RegisterRoot(step);
 
     G4double edep = step->GetTotalEnergyDeposit();
@@ -193,8 +195,8 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
     } else {
         armID = pv->GetCopyNo();
     }
-    if (armID < 0 || armID > 3) return;
-    if (layersOn) {   // TAU3: the root's family energy in this arm's scintillators (the gas is not counted)
+    if (armID < 0 || armID > (fConfig.telescopes.empty() ? 3 : 4)) return;
+    if (layersOn && armID < 4) {   // TAU3: the root's family energy in this arm's scintillators (the gas is not counted)
         if (volName == "PlasticScint" || volName == "BackScintL" || volName == "BackScintR" || volName == "LiqScint_1") {
             EventData& ed = fEventAction->GetEventData();
             auto it = ed.rootOf.find(step->GetTrack()->GetTrackID());
@@ -229,6 +231,8 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
     h.v    = v;
     h.w    = w;
     h.edep = edep / eV;
+    if (volName != "DriftGas" && volName != "AmpGas")
+        h.evis = G4LossTableManager::Instance()->EmSaturation()->VisibleEnergyDepositionAtAStep(step) / eV;
     h.ke   = pre->GetKineticEnergy() / MeV;
     h.time = pre->GetGlobalTime()    / ns;
     h.gx   = gpos.x() / mm;
@@ -354,7 +358,8 @@ int SteppingAction::VolCode(const std::string& n) {
     static const std::map<std::string, int> k = {
         {"LiTarget_Film", 1}, {"LiTarget_Backing", 2}, {"Layer_Scint", 3}, {"Layer_Wrap", 4},
         {"Layer_EndCap", 5}, {"LiChamber_Wall", 6}, {"LiTarget_Holder", 7}, {"Layer_Frame", 8},
-        {"LiChamber_Vac", 9}, {"Layer_EndAir", 10}, {"LiChamber_Flange", 11}, {"BeamDump", 12}, {"World", 13}};
+        {"LiChamber_Vac", 9}, {"Layer_EndAir", 10}, {"LiChamber_Flange", 11}, {"BeamDump", 12}, {"World", 13},
+        {"LiTarget_Dome", 14}, {"LiTarget_Rim", 15}, {"BeamLine_Tube", 16}};
     auto it = k.find(n);
     return it == k.end() ? 0 : it->second;
 }

@@ -28,7 +28,10 @@ static void PrintUsage() {
               << "  -o <output>      Output file base name (default: x17_output)\n"
               << "  -s <seed>        Random seed (default: time-based)\n"
               << "  -t <nthreads>    MT threads (default: 1)\n"
-              << "  -g <gas>         Gas: ArCF4, ArIso, HeEth, ArCO2, etc. (default: ArCF4)\n"
+              << "  -g <gas>         Gas (default: ArIso). ArIso = Ar/iC4H10 95/5 (cosmic bench);\n"
+              << "                   ArIso9010 = 90/10 (n_TOF production runs); ArCO2Iso = 93/5/2\n"
+              << "                   (SPS CO2 epoch, NSW); ArCF4Iso = 88/10/2 (SPS CF4 epoch);\n"
+              << "                   also ArCF4, ArCO2 (70/30), HeEth, NeIso, NeCF4, Pure*\n"
               << "  -v               Verbose output\n"
               << "  --single <name> <E_MeV> <theta_deg> <phi_deg>\n"
               << "                   Single-particle mode (e.g. --single e- 8 90 0)\n"
@@ -48,6 +51,12 @@ static void PrintUsage() {
               << "  --bias-wall <f> / --bias-thick <f> / --bias-air <f>\n"
               << "                   Same nCapture biasing in the cell's thin walls (window, skin,\n"
               << "                   rods) / thick parts (Al ring + cap, 6LiF) / the World air\n"
+              << "  --bias-slab <f>\n"
+              << "                   nCapture biasing in the --slab disk (B4C: the ¹⁰B(n,γ) branch;\n"
+              << "                   ~1e3; weight 1/f in EventTree)\n"
+              << "  --bias-capsule <f>\n"
+              << "                   nCapture biasing in the n_TOF ³He capsule Al vessel only\n"
+              << "                   (Al-capture track libraries; ~20; weight 1/f in EventTree)\n"
               << "  --gamma-cut-um <um>\n"
               << "                   Override the gamma production cut (default 100 um).\n"
               << "  --emin <eV>      Neutron sampling window minimum (default: 1e-3)\n"
@@ -88,6 +97,7 @@ static void PrintUsage() {
               << "  --lambda <A>         mono-wavelength instead of the spectrum\n"
               << "  --kappa <rad/A>      divergence slope (default 0.0017; 0 = pencil)\n"
               << "  --slab <Mat:mm>      bare Ø100 mm slab at the origin instead of a target\n"
+              << "  --slab-radius <mm>   slab radius (default 50)\n"
               << "  --ts | --no-ts       force thermal scattering for solids on/off\n"
               << "                       (default: on with --beam ill, --target cell, --slab)\n"
               << "  --cosmic             cosmic muons from a 3 x 3 m plane 1.5 m above the target\n"
@@ -117,10 +127,14 @@ static void PrintUsage() {
               << "  --layers <N:t_um>    stack of N active layers behind the flat target's backing (TAU3; 0 = none)\n"
               << "  --layer-mat PVT|PS  --layer-r <mm> (18)  --layer-wrap <Mat:um|none> (Mylar:6)  --layer-wrap-r <mm> (19.9)\n"
               << "  --layer-gap <um> (25, each side of a foil)  --layer-frame <Mat:w_mm>  --layer-endcap <Mat:t_mm:y_mm>\n"
-              << "  --conv-bias <group:F,...>  bias the gamma conversion by F in backing|layers|wrap|endcap|frame|holder|wall|film\n"
+              << "  --conv-bias <group:F,...>  bias the gamma conversion by F in backing|layers|wrap|endcap|frame|holder|wall|film|dome|rim|line\n"
+              << "  --telescopes atomki2016  the five ATOMKI 2016 telescopes in place of the arms (--atomki-dist <mm> 75)\n"
+              << "  --layer-truth    write the LayerTree (root leptons and weights) without layers\n"
+              << "  --birks <mm/MeV> Birks constant of the PVT for the HitTree branch evis (0.126)\n"
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
-              << "                   (event_type 3, inv_mass = Eγ)\n"
+              << "                   (event_type 3, inv_mass = Eγ).  An entry E1+E2+...:w is a\n"
+              << "                   cascade: all its γs, isotropic, from one vertex\n"
               << "  --gamma-kill-escape <R_mm[:rtube_mm:ymin_mm]>  with --gamma-lines: kill the primary γ when it\n"
               << "                   leaves the target region (r < R, or the beam-line cylinder) uninteracted\n"
               << "                   (external-conversion runs; default tube 70 mm, ymin -700 mm)\n"
@@ -185,6 +199,9 @@ int main(int argc, char** argv) {
         }
         else if (a == "--bias-ncapture" && i+1<argc) config.biasNCaptureFactor = std::stod(argv[++i]);
         else if (a == "--bias-wall" && i+1<argc) config.biasWallFactor = std::stod(argv[++i]);
+        else if (a == "--bias-capsule" && i+1<argc) config.biasCapsuleFactor = std::stod(argv[++i]);
+        else if (a == "--bias-slab" && i+1<argc) config.biasSlabFactor = std::stod(argv[++i]);
+        else if (a == "--slab-radius" && i+1<argc) config.slabRadius_mm = std::stod(argv[++i]);
         else if (a == "--bias-air"  && i+1<argc) config.biasAirFactor  = std::stod(argv[++i]);
         else if (a == "--bias-thick" && i+1<argc) config.biasThickFactor = std::stod(argv[++i]);
         else if (a == "--no-al")                     config.disableAlCapsule  = true;
@@ -366,6 +383,10 @@ int main(int argc, char** argv) {
         else if (a == "--layer-frame" && i+1<argc) config.layerFrame    = argv[++i];
         else if (a == "--layer-endcap" && i+1<argc) config.layerEndCap  = argv[++i];
         else if (a == "--conv-bias"   && i+1<argc) config.convBias      = argv[++i];
+        else if (a == "--telescopes"  && i+1<argc) config.telescopes    = argv[++i];
+        else if (a == "--atomki-dist" && i+1<argc) config.atomkiDist_mm = std::stod(argv[++i]);
+        else if (a == "--birks"       && i+1<argc) config.birks_mm_MeV  = std::stod(argv[++i]);
+        else if (a == "--layer-truth") config.layerTruth = true;
         else if (a == "--shape"       && i+1<argc) config.liShape    = argv[++i];
         else if (a == "--dome"        && i+1<argc) config.liDome     = argv[++i];
         else if (a == "--ogive"       && i+1<argc) config.liOgive    = argv[++i];
@@ -486,7 +507,7 @@ int main(int argc, char** argv) {
     runManager->SetUserInitialization(detCon);
     runManager->SetUserInitialization(new PhysicsList(
         std::max({config.biasNCaptureFactor, config.biasWallFactor, config.biasAirFactor,
-                  config.biasThickFactor}),
+                  config.biasThickFactor, config.biasCapsuleFactor, config.biasSlabFactor}),
         config.gammaCut_um,
                                                       config.thermalScattering == 1,
                                                       !config.convBias.empty()));

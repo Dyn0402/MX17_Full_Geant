@@ -25,6 +25,8 @@
 #include "NCaptureBiasingOperator.hh"
 #include "GammaConvBiasingOperator.hh"
 #include "MX17ModuleGeometry.hh"
+#include "GasProperties.hh"
+#include "G4Region.hh"
 
 #include "G4NistManager.hh"
 #include "G4Material.hh"
@@ -48,6 +50,7 @@
 #include "G4Color.hh"
 #include "G4SDManager.hh"
 #include "G4UserLimits.hh"
+#include "G4IonisParamMat.hh"
 
 #include <stdexcept>
 #include <map>
@@ -73,64 +76,34 @@ void DetectorConstruction::DefineMaterials() {
     G4Element* elO  = nist->FindOrBuildElement("O");
     G4Element* elSi = nist->FindOrBuildElement("Si");
     G4Element* elCl = nist->FindOrBuildElement("Cl");
-    G4Element* elAr = nist->FindOrBuildElement("Ar");
-    G4Element* elNe = nist->FindOrBuildElement("Ne");
-    G4Element* elHe = nist->FindOrBuildElement("He");
-    G4Element* elF  = nist->FindOrBuildElement("F");
 
-    // ── Gas component materials ──────────────────────────────
-    auto* isobutane = new G4Material("Isobutane", 2.67e-3*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-    isobutane->AddElement(elC, 4); isobutane->AddElement(elH, 10);
-
-    auto* ethane = new G4Material("Ethane", 1.356e-3*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-    ethane->AddElement(elC, 2); ethane->AddElement(elH, 6);
-
-    auto* CO2 = new G4Material("CO2_gas", 1.977e-3*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-    CO2->AddElement(elC, 1); CO2->AddElement(elO, 2);
-
-    auto* CF4 = new G4Material("CF4_gas", 3.72e-3*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-    CF4->AddElement(elC, 1); CF4->AddElement(elF, 4);
-
-    auto* purAr = new G4Material("PureArgon", 1.782e-3*g/cm3, 1, kStateGas, 293.15*kelvin, 1*atmosphere);
-    purAr->AddElement(elAr, 1);
-
-    auto* pureHe = new G4Material("PureHe", 0.1786e-3*g/cm3, 1, kStateGas, 293.15*kelvin, 1*atmosphere);
-    pureHe->AddElement(elHe, 1);
-
-    auto* pureNe = new G4Material("PureNe", 0.8999e-3*g/cm3, 1, kStateGas, 293.15*kelvin, 1*atmosphere);
-    pureNe->AddElement(elNe, 1);
-
-    auto makeMix2 = [&](const char* name, G4double rho,
-                        G4Material* m1, G4double f1,
-                        G4Material* m2, G4double f2) -> G4Material* {
-        auto* m = new G4Material(name, rho*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-        m->AddMaterial(m1, f1); m->AddMaterial(m2, f2); return m;
-    };
-    auto makeMix3 = [&](const char* name, G4double rho,
-                        G4Material* m1, G4double f1,
-                        G4Material* m2, G4double f2,
-                        G4Material* m3, G4double f3) -> G4Material* {
-        auto* m = new G4Material(name, rho*g/cm3, 3, kStateGas, 293.15*kelvin, 1*atmosphere);
-        m->AddMaterial(m1, f1); m->AddMaterial(m2, f2); m->AddMaterial(m3, f3); return m;
-    };
-
-    fMats["ArCF4"]    = makeMix2("ArCF4",    0.90*1.782e-3+0.10*3.72e-3, purAr,0.90,CF4,0.10);
-    fMats["HeEth"]    = makeMix2("HeEth",    0.965*0.1786e-3+0.035*1.356e-3, pureHe,0.965,ethane,0.035);
-    fMats["ArCO2"]    = makeMix2("ArCO2",    0.70*1.782e-3+0.30*1.977e-3, purAr,0.70,CO2,0.30);
-    fMats["ArIso"]    = makeMix2("ArIso",    0.95*1.782e-3+0.05*2.67e-3, purAr,0.95,isobutane,0.05);
-    fMats["NeIso"]    = makeMix2("NeIso",    0.95*0.8999e-3+0.05*2.67e-3, pureNe,0.95,isobutane,0.05);
-    fMats["NeCF4"]    = makeMix2("NeCF4",    0.90*0.8999e-3+0.10*3.72e-3, pureNe,0.90,CF4,0.10);
-    fMats["ArCF4Iso"] = makeMix3("ArCF4Iso", 0.88*1.782e-3+0.10*3.72e-3+0.02*2.67e-3, purAr,0.88,CF4,0.10,isobutane,0.02);
-    fMats["ArCF4CO2"] = makeMix3("ArCF4CO2", 0.45*1.782e-3+0.40*3.72e-3+0.15*1.977e-3, purAr,0.45,CF4,0.40,CO2,0.15);
-    auto* purCF4 = new G4Material("PureCF4", 3.72e-3*g/cm3, 2, kStateGas, 293.15*kelvin, 1*atmosphere);
-    purCF4->AddElement(elC,1); purCF4->AddElement(elF,4);
-    fMats["PureCF4"]   = purCF4;
-    fMats["PureAr"]    = purAr;
-    fMats["PureHe"]    = pureHe;
-    fMats["PureNe"]    = pureNe;
-    fMats["PureEthane"]= ethane;
-    fMats["PureIso"]   = isobutane;
-    fMats["PureCO2"]   = CO2;
+    // ── Counting gases, all from GasProperties (ideal gas at 20 C, 1 atm) ──
+    // Fixed 2026-10-15 (ported from MX17_Geant e17c72c): densities used to be
+    // 0 C STP values on materials declared at 293.15 K (every gas 7.3 % too
+    // dense), and the volume fractions were passed to AddMaterial, which takes
+    // mass fractions.  See GasProperties.hh.
+    {
+        std::map<std::string, G4Material*> component;
+        for (const auto& c : gas::Components()) {
+            auto* m = new G4Material(c.material, gas::ComponentDensity(c.name)*g/cm3,
+                                     static_cast<G4int>(c.atoms.size()), kStateGas,
+                                     gas::kTemperatureK*kelvin, gas::kPressurePa*pascal);
+            for (const auto& [el, n] : c.atoms) m->AddElement(nist->FindOrBuildElement(el), n);
+            component[c.name] = m;
+        }
+        for (const auto& mix : gas::Mixtures()) {
+            if (mix.parts.size() == 1) {            // PureAr, PureIso, ...
+                fMats[mix.name] = component.at(mix.parts[0].first);
+                continue;
+            }
+            auto* m = new G4Material(mix.name, gas::MixtureDensity(mix)*g/cm3,
+                                     static_cast<G4int>(mix.parts.size()), kStateGas,
+                                     gas::kTemperatureK*kelvin, gas::kPressurePa*pascal);
+            for (std::size_t i = 0; i < mix.parts.size(); ++i)
+                m->AddMaterial(component.at(mix.parts[i].first), gas::MassFraction(mix, i));
+            fMats[mix.name] = m;
+        }
+    }
 
     // ── He-3 gas at 500 bar ──────────────────────────────────
     {
@@ -198,6 +171,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4Material* matGas    = GetMat(fConfig.gas);
     G4Material* matPlScint= nist->FindOrBuildMaterial("G4_PLASTIC_SC_VINYLTOLUENE");
     G4Material* matBlkMylar = GetMat("BlackMylar");
+    matPlScint->GetIonisation()->SetBirksConstant(fConfig.birks_mm_MeV * mm / MeV);   // evis only
 
     fMats["_Gas"] = matGas;
 
@@ -504,6 +478,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
                                 : matAl;
     auto* alSolid = new G4Polycone("He3Cap_Al", 0, 360.*deg, nAl, zVessel, riAl, roAl);
     auto* alLV    = new G4LogicalVolume(alSolid, matVessel, "He3Cap_Al");
+    fCapsuleAlLV  = alLV;   // --bias-capsule host
     alLV->SetVisAttributes(new G4VisAttributes(G4Color(0.7, 0.7, 0.7, 0.8)));
 
     // ── CFRP wrap polycone (Al outer + 0.9 mm) ───────────────
@@ -538,6 +513,52 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     }   // capsule
     G4cout << "  Gas mixture  : " << fConfig.gas
            << "  (rho=" << matGas->GetDensity()/(mg/cm3) << " mg/cm3)" << G4endl;
+    {   // Volume fractions, so every log states the gas it ran (2026-12-17: the n_TOF
+        // libraries until then ran "ArIso" = 95/5, while the n_TOF gas is 90/10).
+        G4cout << "  Gas (vol.)   :";
+        for (const auto& [c, f] : gas::FindMixture(fConfig.gas).parts)
+            G4cout << " " << c << " " << f;
+        G4cout << "  at " << gas::kTemperatureK << " K, " << gas::kPressurePa << " Pa" << G4endl;
+    }
+    {   // The MX17 module as built (shared/MX17ModuleGeometry.hh), so a frozen binary can be
+        // checked against the ground-truth ledger from its own log (added 2026-12-17).
+        const auto& s = mmSpec;
+        double wMesh = -1.0, meshRho = 0.0;
+        for (const auto& pc : mmModule.pieces)
+            if (pc.advance && pc.lv->GetName() == "Micromesh") {
+                wMesh   = pc.pos.z() - pc.thick / 2.0;
+                meshRho = pc.lv->GetMaterial()->GetDensity();
+            }
+        const G4Material* l3 = G4Material::GetMaterial("MX17PCBCuOuter_L3", false);
+        G4cout << "  MX17 module  : window " << s.winMylar_um << " um mylar + " << s.winAl_um
+               << " um Al (" << (s.winAlOutside ? "outside" : "drift side") << "), gap "
+               << s.flangeGap_mm << " mm; cathode " << s.cathKapton_um << " um kapton + "
+               << s.cathCu_um << " um Cu; drift " << s.drift_mm << " mm" << G4endl
+               << "                 cage " << s.cageThick_mm << " mm FR4, " << s.cageRingN << " rings "
+               << s.cageRingCu_um << " um Cu x " << s.cageRingW_mm << " mm from " << s.cageRing1_mm
+               << " mm, pitch " << s.cageRingPitch_mm << " mm" << G4endl
+               << "                 mesh wire " << s.meshWire_um << " um open " << s.meshOpen_um
+               << " um, " << s.meshThick_um << " um thick, rho_eff " << meshRho/(g/cm3) << " g/cm3"
+               << "; amp " << s.amp_um << " um; pillars D " << s.pillarD_mm << " mm on "
+               << s.pillarPitch_mm << " mm, " << s.pillarN << "x" << s.pillarN << G4endl
+               << "                 ESL strips " << s.pasteStripW_mm*1000 << " on " << s.pasteStripPitch_mm*1000
+               << " um, " << s.paste_um << " um thick, " << MX17::ResistStripCount(s) << " strips"
+               << (s.patternedResist ? " (real strips)" : " (slab)") << G4endl
+               << "                 board: polyimide " << s.pcbKapton_um << " um, Cu";
+        for (double t : s.pcbCuThick_um) G4cout << " " << t;
+        G4cout << " um, diel";
+        for (double t : s.pcbDielThick_um) G4cout << " " << t;
+        G4cout << " um, back polyimide " << s.pcbBackKapton_um << " um; L3 outer rho "
+               << (l3 ? l3->GetDensity()/(g/cm3) : 0.0) << " g/cm3"
+               << (s.patternedReadout ? "; real 512x512 pads" : "; homogenized readout") << G4endl
+               << "                 rohacell " << s.rohacell_mm << " mm, back foil " << s.backMylar_um
+               << " um mylar + " << s.backAl_um << " um Al, plate " << s.plate_mm << " mm (aperture "
+               << s.plateAp_mm << " mm), M1 cards " << s.feThick_mm << " mm, bulge " << s.bulgeSag_mm
+               << " mm" << G4endl
+               << "                 mesh plane at " << wMesh/mm << " mm behind the window face: "
+               << (distX + wMesh)/mm << " mm from the beam axis on B/D, " << (distZ + wMesh)/mm
+               << " mm on A/C" << G4endl;
+    }
     G4cout << "  Stack depth  : " << stackDepth/cm << " cm" << G4endl;
     G4cout << "  LS vessel    : slab " << 2*lsUo/cm << "x" << 2*lsVo/cm << " cm, "
            << 2*lsTo/mm << " mm + bulge domes h=" << hCap/mm << " mm/side; "
@@ -764,7 +785,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     };
 
     // ── Place arms ────────────────────────────────────────────
-    for (int arm = 0; arm < 4; ++arm) {
+    if (!fConfig.telescopes.empty()) BuildTelescopes(worldLV);
+    for (int arm = 0; arm < (fConfig.telescopes.empty() ? 4 : 0); ++arm) {
         // two-arm studies: rotate the arm about the beam axis, or leave it out
         ArmDef adr = armDefs[arm];
         if (fConfig.arm_phi_deg[arm] != 0.0) {
@@ -894,6 +916,17 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     }
 
     G4cout << "=====================================" << G4endl;
+
+    // Counting gas as its own region, so PhysicsList can put the PAI
+    // ionisation model there (ported from MX17_Geant e17c72c): option4's
+    // Urban fluctuations put the thin-gas-layer peak ~10 % high in primaries;
+    // PAI matches Heed to <1 %.  Its own production cuts are set in
+    // PhysicsList::SetCuts (required, see the note there).
+    if (fDriftGasLV || fAmpGasLV) {
+        auto* region = new G4Region(kGasRegionName);
+        if (fDriftGasLV) region->AddRootLogicalVolume(fDriftGasLV);
+        if (fAmpGasLV)   region->AddRootLogicalVolume(fAmpGasLV);
+    }
     if (!mech.empty()) BuildMechanics(worldLV, mech);
     return worldPV;
 }
@@ -924,6 +957,18 @@ void DetectorConstruction::ConstructSDandField() {
         biasOperator->AttachTo(fHe3GasLV);
         G4cout << "DetectorConstruction: nCapture cross-section biased ×"
                << fConfig.biasNCaptureFactor << " in He3Gas" << G4endl;
+    }
+    if (fConfig.biasCapsuleFactor > 1.0 && fCapsuleAlLV) {
+        auto* op = new NCaptureBiasingOperator(fConfig.biasCapsuleFactor);
+        op->AttachTo(fCapsuleAlLV);
+        G4cout << "DetectorConstruction: nCapture biased ×" << fConfig.biasCapsuleFactor
+               << " in the ³He capsule Al (He3Cap_Al)" << G4endl;
+    }
+    if (fConfig.biasSlabFactor > 1.0 && fSlabLV) {
+        auto* op = new NCaptureBiasingOperator(fConfig.biasSlabFactor);
+        op->AttachTo(fSlabLV);
+        G4cout << "DetectorConstruction: nCapture biased ×" << fConfig.biasSlabFactor
+               << " in the slab" << G4endl;
     }
     if (fConfig.biasWallFactor > 1.0 && !fCellWallLVs.empty()) {
         auto* op = new NCaptureBiasingOperator(fConfig.biasWallFactor);
@@ -1287,21 +1332,23 @@ void DetectorConstruction::BuildCell(G4LogicalVolume* worldLV) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Bare slab for the V1 thermal-scattering check (HANDOFF_SIM.md §6): a Ø100 mm
-// disk of the given material and thickness centred at the origin, normal to
-// the beam.  Volume name "Slab"; the primary's first interaction (EventTree
+// Bare slab for the V1 thermal-scattering check (HANDOFF_SIM.md §6): a disk
+// (Ø100 mm unless --slab-radius) of the given material and thickness centred at
+// the origin, normal to the beam.  Volume name "Slab"; the primary's first interaction (EventTree
 // first_vol / first_proc) gives the uncollided transmission directly.
 void DetectorConstruction::BuildSlab(G4LogicalVolume* worldLV) {
     const auto sl = ParseLayers(fConfig.slab).at(0);
     const G4double t = sl.second * mm;
     auto* rot = new G4RotationMatrix();
     rot->rotateX(+90.*deg);
-    auto* lv = new G4LogicalVolume(new G4Tubs("Slab", 0, 50.*mm, t/2, 0, twopi),
+    const G4double r = fConfig.slabRadius_mm * mm;
+    auto* lv = new G4LogicalVolume(new G4Tubs("Slab", 0, r, t/2, 0, twopi),
                                    CellMat(sl.first), "Slab");
     new G4PVPlacement(rot, G4ThreeVector(), lv, "Slab", worldLV, false, 0, true);
+    fSlabLV = lv;
     G4cout << "\n=== X17 Full-Experiment Geometry ===" << G4endl;
-    G4cout << "  Target       : SLAB " << sl.first << " " << t/mm << " mm ("
-           << lv->GetMaterial()->GetName() << ") at the origin" << G4endl;
+    G4cout << "  Target       : SLAB " << sl.first << " " << t/mm << " mm, Ø"
+           << 2*r/mm << " mm (" << lv->GetMaterial()->GetName() << ") at the origin" << G4endl;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1601,6 +1648,7 @@ void DetectorConstruction::BuildLiShape(G4LogicalVolume* worldLV) {
         auto* cupLV = new G4LogicalVolume(new G4Sphere("LiTarget_Dome", R, R + t, 0, twopi, 0, 90*deg),
                                           CellMat(d[0]), "LiTarget_Dome");
         vis(cupLV, 0.85, 0.5, 0.2, 0.8);
+        fConvBiasLVs["dome"].push_back(cupLV);
         place(cupLV, -R);
         G4double rIn = R;
         for (size_t i = 1; i < layers.size(); ++i) {
@@ -1608,12 +1656,14 @@ void DetectorConstruction::BuildLiShape(G4LogicalVolume* worldLV) {
             auto* lLV = new G4LogicalVolume(new G4Sphere("LiTarget_Backing", rIn - tL, rIn, 0, twopi, 0, 90*deg),
                                             CellMat(layers[i].first), "LiTarget_Backing");
             vis(lLV, 0.75, 0.75, 0.8, 0.8);
+            fConvBiasLVs["backing"].push_back(lLV);
             place(lLV, -R, int(i) - 1);
             rIn -= tL;
         }
         auto* fLV = new G4LogicalVolume(new G4Sphere("LiTarget_Film", rIn - tFilm, rIn, 0, twopi, 0, 90*deg),
                                         filmMat, "LiTarget_Film");
         vis(fLV, 0.9, 0.2, 0.2, 0.9);
+        fConvBiasLVs["film"].push_back(fLV);
         place(fLV, -R);
         desc = d[0] + " hemisphere R=" + d[1] + " mm, " + d[2] + " um" +
                (layers.size() > 1 ? ", liner " + c.liDome.substr(c.liDome.find('+') + 1) : "");
@@ -1623,6 +1673,7 @@ void DetectorConstruction::BuildLiShape(G4LogicalVolume* worldLV) {
             auto* rimLV = new G4LogicalVolume(new G4Tubs("LiTarget_Rim", R, R + w, h / 2, 0, twopi),
                                               CellMat(d[0]), "LiTarget_Rim");
             vis(rimLV, 0.85, 0.5, 0.2, 0.8);
+            fConvBiasLVs["rim"].push_back(rimLV);
             place(rimLV, -R - h / 2);
             desc += ", rim r " + d[1] + "+" + r[0] + " mm x " + r[1] + " mm";
         }
@@ -1751,6 +1802,7 @@ void DetectorConstruction::BuildLiShape(G4LogicalVolume* worldLV) {
             auto* lv = new G4LogicalVolume(new G4Tubs("BeamLine_Tube", rin, rout, std::abs(y1 - y0) / 2, 0, twopi),
                                            CellMat(v[0]), "BeamLine_Tube");
             vis(lv, 0.5, 0.5, 0.55, 0.4);
+            fConvBiasLVs["line"].push_back(lv);
             place(lv, 0.5 * (y0 + y1), iT++);
             lineDesc += (lineDesc.empty() ? "" : "; ") + seg;
         }
@@ -1820,4 +1872,48 @@ void DetectorConstruction::BuildMechanics(G4LogicalVolume* worldLV, const std::v
     }
     G4cout << "DetectorConstruction: --mechanics: placed " << placed << " parts (" << mass << " kg of Al), left out "
            << skipped << " that overlap (" << fConfig.mechanicsFile << ")" << G4endl;
+}
+
+// ── The ATOMKI 2016 telescopes (--telescopes atomki2016; lnl_x17 R20) ─────────
+// Five dE-E plastic telescopes around the beam axis (sizes and angles: arXiv:1504.01527).  The wire chambers are one
+// 100 um mylar sheet (two thin windows, our estimate); the distance is SimConfig::atomkiDist_mm.  Wrapping as our
+// plates (200 um black mylar, 20 um Al).  Names and copy numbers as the arms', so the hit reduction reads them.
+void DetectorConstruction::BuildTelescopes(G4LogicalVolume* worldLV) {
+    if (fConfig.telescopes != "atomki2016")
+        throw std::runtime_error("--telescopes: only atomki2016 is known");
+    auto* nist = G4NistManager::Instance();
+    auto* pvt = nist->FindOrBuildMaterial("G4_PLASTIC_SC_VINYLTOLUENE");
+    auto* al = nist->FindOrBuildMaterial("G4_Al");
+    auto* tapeM = GetMat("BlackMylar");
+    auto box = [](const std::string& n, G4double u, G4double v, G4double w, G4Material* m) {
+        return new G4LogicalVolume(new G4Box(n, u / 2, v / 2, w / 2), m, n);
+    };
+    const G4double tT = 0.2*mm, tA = 0.02*mm, U = 78*mm, V = 60*mm, W = 70*mm, d = fConfig.atomkiDist_mm * mm;
+    auto* eLV  = box("BackScintL", U, V, W, pvt);
+    auto* alLV = box("AtomkiAl", U + 2*tA, V + 2*tA, W + 2*tA, al);
+    auto* tpLV = box("AtomkiTape", U + 2*(tA + tT), V + 2*(tA + tT), W + 2*(tA + tT), tapeM);
+    new G4PVPlacement(nullptr, G4ThreeVector(), eLV, "BackScintL_in_al", alLV, false, 0, true);
+    new G4PVPlacement(nullptr, G4ThreeVector(), alLV, "Al_in_tape", tpLV, false, 0, true);
+    auto* deLV = box("PlasticScint", 45*mm, 38*mm, 1*mm, pvt);
+    auto* wcLV = box("AtomkiMWPC", 45*mm, 45*mm, 0.1*mm, nist->FindOrBuildMaterial("G4_MYLAR"));
+    fPlScintLV = deLV;
+    fBackScintLLV = eLV;
+    const double phi[5] = {0, 60, 120, 180, 270};
+    for (int k = 0; k < 5; ++k) {
+        G4RotationMatrix R;
+        R.rotateY(phi[k] * deg);
+        auto put = [&](G4LogicalVolume* lv, G4double w, const std::string& tag) {
+            new G4PVPlacement(G4Transform3D(R, R * G4ThreeVector(0, 0, w)), lv, "Tel" + std::to_string(k) + "_" + tag,
+                              worldLV, false, k, true);
+        };
+        put(tpLV, d + W / 2, "E");
+        put(deLV, d - 3*mm, "dE");
+        put(wcLV, d - 12*mm, "MWPC");
+        fArmAxes[k].frontFace = R * G4ThreeVector(0, 0, d);
+        fArmAxes[k].uHat = R * G4ThreeVector(1, 0, 0);
+        fArmAxes[k].vHat = G4ThreeVector(0, 1, 0);
+        fArmAxes[k].wHat = R * G4ThreeVector(0, 0, 1);
+    }
+    G4cout << "  ATOMKI 2016 telescopes: 5 x (dE 45 x 38 x 1 mm, E 78 x 60 x 70 mm PVT), E front at " << d/mm
+           << " mm (assumed)" << G4endl;
 }

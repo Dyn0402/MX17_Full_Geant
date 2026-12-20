@@ -289,9 +289,11 @@ struct SimConfig {
     std::string convBias;
 
     // Bare slab (--slab Mat:mm; V1 thermal-scattering check): a disk of radius
-    // 50 mm and the given thickness centred at the origin, normal to the beam,
-    // in place of any target.  Materials as for the cell.
+    // slabRadius_mm (default 50 mm) and the given thickness centred at the
+    // origin, normal to the beam, in place of any target.  Materials as for the
+    // cell.  Also the July 2026 B4C target (--slab B4C:2.5).
     std::string slab;
+    double      slabRadius_mm = 50.0;
 
     // Cross-section biasing (variance reduction for the rare ³He(n,γ) channel).
     // >1 scales the nCapture cross-section *in the He3Gas only* (region-scoped
@@ -308,6 +310,18 @@ struct SimConfig {
     // B·Σ_c·t ≲ 1 — a large factor on 8 mm Al saturates, and the neutrons
     // that cross it unabsorbed then carry survival weights ~e^(B Σ t).
     double      biasWallFactor     = 1.0;
+    // nCapture occurrence biasing in the n_TOF ³He capsule's Al vessel
+    // (He3Cap_Al only; not the CFRP, not the gas).  For Al-capture track
+    // libraries (nTof_x17 capsule_pose): ~0.3 % of beam neutrons capture in
+    // the capsule Al, so the analog run wastes almost every event.  Keep
+    // B·Σ_c·t ≲ 1 on the 5.5 mm nose (Σ_c ~0.03-0.07 /cm at 1-25 meV):
+    // B ~ 20.  Captures carry weight 1/B (EventTree.weight).
+    double      biasCapsuleFactor  = 1.0;
+    // nCapture occurrence biasing in the --slab disk.  For B4C, nCapture is the
+    // rare ¹⁰B(n,γ) branch (0.29 b against 3840 b of (n,α), which Geant4 runs as
+    // neutronInelastic and is not biased), so B ~ 10³ makes the γ branch a few
+    // per cent of absorptions.  Captures carry weight 1/B (EventTree.weight).
+    double      biasSlabFactor     = 1.0;
     double      biasThickFactor    = 1.0;
     double      biasAirFactor      = 1.0;
 
@@ -427,6 +441,18 @@ struct SimConfig {
     // deliberately oversized so that any smaller plastic (width, length,
     // thickness) is cut out of its hits offline.  0 = off (the as-built bars).
     double bigPlastic_u_cm     = 0.0;
+    // R20 (lnl_x17 energy_resolution, 2026-12-20).  --telescopes atomki2016: in place of the four arms, the five
+    // plastic telescopes of ATOMKI 2016 (arXiv:1504.01527) at 0, 60, 120, 180, 270 deg in the plane normal to the beam:
+    // dE 38 x 45 x 1 mm3 ("PlasticScint") and E 78 x 60 x 70 mm3 ("BackScintL"), copy number = telescope.  The
+    // distance of the E front faces from the beam is not published; atomkiDist_mm = 75 mm (close packing at 60 deg
+    // needs >= 67.5 mm for a 78 mm wide block).
+    std::string telescopes;
+    double atomkiDist_mm       = 75.0;
+    // --layer-truth: write the LayerTree (root leptons with their weights) without layers
+    bool   layerTruth          = false;
+    bool   LayerTruth() const { return layerN > 0 || !layerEndCap.empty() || !convBias.empty() || layerTruth; }
+    // Birks constant of the PVT and PS scintillators [mm/MeV] for the "evis" branch of HitTree (quenched energy)
+    double birks_mm_MeV        = 0.126;
     double bigPlastic_v_cm     = 0.0;
     double bigPlastic_thick_cm = 0.0;
     // Omit the LS vessels (and their PMTs) — the plastics-replace-LS option.
