@@ -270,6 +270,11 @@ struct SimConfig {
     double mm_distance_x_cm = 20.40;  // ±X arm (D,B) window front face from origin [cm]
     double mm_distance_z_cm = 20.45;  // ±Z arm (A,C) window front face from origin [cm]
 
+    // Drift gap of each chamber [mm] (--drift-gaps D,B,A,C in sim arm order; 0 = the module's 30 mm frame height).
+    // The mesh stays where the frame puts it and the cathode moves, so the window-cathode gas gap takes the difference
+    // (5 mm + 30 - gap) and the window-to-mesh depth is unchanged.
+    double mm_drift_gap_mm[4] = {0.0, 0.0, 0.0, 0.0};
+
     // Per-MM tangential "pinwheel" shift [cm]: each MM is slid ⟂ its outward
     // normal in a clockwise (top-down) sense, along −uHat.  Indexed by sim arm:
     //   [0]=D(+X)  [1]=B(−X)  [2]=A(+Z)  [3]=C(−Z).

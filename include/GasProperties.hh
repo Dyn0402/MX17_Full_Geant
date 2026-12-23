@@ -27,6 +27,9 @@ namespace gas {
 // Conditions every gas material is declared at.
 constexpr double kTemperatureK = 293.15;
 constexpr double kPressurePa   = 101325.0;
+// The pressure the materials are built at: kPressurePa unless --gas-pressure-torr sets it, before Construct().
+// The n_TOF chambers run at ambient CERN pressure, 720.8 Torr (Garfield's value).  W and F do not depend on it.
+inline double pressurePa = kPressurePa;
 
 struct Component {
     std::string name;                                   // "Ar", "iC4H10", ...

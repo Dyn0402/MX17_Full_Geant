@@ -82,7 +82,7 @@ void DetectorConstruction::DefineMaterials() {
         for (const auto& c : gas::Components()) {
             auto* m = new G4Material(c.material, gas::ComponentDensity(c.name)*g/cm3,
                                      static_cast<G4int>(c.atoms.size()), kStateGas,
-                                     gas::kTemperatureK*kelvin, gas::kPressurePa*pascal);
+                                     gas::kTemperatureK*kelvin, gas::pressurePa*pascal);
             for (const auto& [el, n] : c.atoms) m->AddElement(nist->FindOrBuildElement(el), n);
             component[c.name] = m;
         }
@@ -93,7 +93,7 @@ void DetectorConstruction::DefineMaterials() {
             }
             auto* m = new G4Material(mix.name, gas::MixtureDensity(mix)*g/cm3,
                                      static_cast<G4int>(mix.parts.size()), kStateGas,
-                                     gas::kTemperatureK*kelvin, gas::kPressurePa*pascal);
+                                     gas::kTemperatureK*kelvin, gas::pressurePa*pascal);
             for (std::size_t i = 0; i < mix.parts.size(); ++i)
                 m->AddMaterial(component.at(mix.parts[i].first), gas::MassFraction(mix, i));
             fMats[mix.name] = m;
@@ -289,6 +289,32 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     MX17::Module mmModule = MX17::BuildModule(mmSpec, mmMats);
     fDriftGasLV = mmModule.driftGasLV;
     fAmpGasLV   = mmModule.ampGasLV;
+    fGasLVs[0] = {fDriftGasLV};
+    fGasLVs[1] = {fAmpGasLV};
+    // --drift-gaps: arms whose gap differs from the frame height get a module of their own (sim arm order D B A C).
+    std::map<int, MX17::Module> armModule;
+    for (int i = 0; i < 4; ++i) {
+        const double g = fConfig.mm_drift_gap_mm[i];
+        if (g <= 0.0 || g == mmSpec.drift_mm) continue;
+        MX17::ModuleSpec s = mmSpec;
+        s.drift_mm      = g;
+        s.flangeGap_mm += mmSpec.drift_mm - g;
+        // the frame and its cage boards take the height of the gap; the last field-cage ring (25-30 mm above the mesh)
+        // must stay on the board, so a shorter gap closes the ring pitch (passive copper outside the active area)
+        if (s.cageRingN > 1)
+            s.cageRingPitch_mm = std::min(s.cageRingPitch_mm,
+                (g - s.cageRing1_mm - s.cageRingW_mm) / (s.cageRingN - 1));
+        if (s.flangeGap_mm <= 0.0)
+            throw std::runtime_error("--drift-gaps: the cathode would pass the window");
+        MX17::Module m = MX17::BuildModule(s, mmMats);
+        if (std::abs(m.mmDepth - mmModule.mmDepth) > 1e-6*mm)
+            throw std::runtime_error("--drift-gaps: the mesh plane moved");
+        fGasLVs[0].push_back(m.driftGasLV);
+        fGasLVs[1].push_back(m.ampGasLV);
+        armModule.emplace(i, std::move(m));
+        G4cout << "  Drift gap    : arm " << i << " (" << "DBAC"[i] << ") " << g << " mm, window-cathode gap "
+               << s.flangeGap_mm << " mm" << G4endl;
+    }
 
     G4double tMM   = mmModule.mmDepth;
     G4double tPCB  = mmModule.readoutDepth;
@@ -484,7 +510,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         G4cout << "  Gas (vol.)   :";
         for (const auto& [c, f] : gas::FindMixture(fConfig.gas).parts)
             G4cout << " " << c << " " << f;
-        G4cout << "  at " << gas::kTemperatureK << " K, " << gas::kPressurePa << " Pa" << G4endl;
+        G4cout << "  at " << gas::kTemperatureK << " K, " << gas::pressurePa << " Pa" << G4endl;
     }
     {   // The MX17 module as built (shared/MX17ModuleGeometry.hh), so a frozen binary can be
         // checked against the ground-truth ledger from its own log (added 2026-12-17).
@@ -671,8 +697,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         G4cout << "  Plastic neutron shield: " << bscShMat << " " << tBscSh/mm << " mm" << G4endl;
     }
 
-    fDriftGasLV->SetUserLimits(new G4UserLimits(100.*um));
-    fAmpGasLV  ->SetUserLimits(new G4UserLimits(100.*um));
+    for (const auto& lvs : fGasLVs)
+        for (auto* lv : lvs) lv->SetUserLimits(new G4UserLimits(100.*um));
 
     // ── SiPM read-out window: which of the 20 bars are instrumented ───────────
     // Bars are centered on the STRUCTURE (u = 0).  The MM sits at local −u
@@ -743,7 +769,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         //    arithmetic; side structure (rings, dome terraces) is placed at
         //    its module-frame position directly.
         G4double zLocal = 0.0;
-        for (const auto& pc : mmModule.pieces) {
+        const auto itMod = armModule.find(arm);
+        const MX17::Module& mod = itMod == armModule.end() ? mmModule : itMod->second;
+        for (const auto& pc : mod.pieces) {
             G4double w;
             if (pc.advance) { zLocal += pc.thick; w = zLocal - pc.thick / 2.0; }
             else            { w = pc.pos.z(); }
@@ -813,8 +841,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     // PhysicsList::SetCuts (required, see the note there).
     if (fDriftGasLV || fAmpGasLV) {
         auto* region = new G4Region(kGasRegionName);
-        if (fDriftGasLV) region->AddRootLogicalVolume(fDriftGasLV);
-        if (fAmpGasLV)   region->AddRootLogicalVolume(fAmpGasLV);
+        for (const auto& lvs : fGasLVs)
+            for (auto* lv : lvs) if (lv) region->AddRootLogicalVolume(lv);
     }
     if (!mech.empty()) BuildMechanics(worldLV, mech);
     return worldPV;
@@ -831,6 +859,9 @@ void DetectorConstruction::ConstructSDandField() {
     };
     RegisterSD(fDriftGasLV,   "DriftGasSD");
     RegisterSD(fAmpGasLV,     "AmpGasSD");
+    for (const auto& lvs : fGasLVs)          // --drift-gaps: the other arms' gas shares the same detector
+        for (std::size_t i = 1; i < lvs.size(); ++i)
+            SetSensitiveDetector(lvs[i], lvs[0]->GetSensitiveDetector());
     RegisterSD(fPlScintLV,    "PlasticScintSD");
     RegisterSD(fLS1LV,        "LiqScint1SD");
     RegisterSD(fBackScintLLV, "BackScintLSD");

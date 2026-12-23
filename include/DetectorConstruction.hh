@@ -55,6 +55,7 @@ private:
     // Sensitive logical volumes (shared across all 4 arms via copy numbers)
     G4LogicalVolume* fDriftGasLV    = nullptr;
     G4LogicalVolume* fAmpGasLV      = nullptr;
+    std::vector<G4LogicalVolume*> fGasLVs[2];   // drift / amp gas of every module built (one, or one per arm)
     G4LogicalVolume* fPlScintLV     = nullptr;   // SiPM wall scint bar (placed 16×/arm)
     G4LogicalVolume* fLS1LV         = nullptr;   // single 2cm LAB layer
     // Back plastic scints: two bars per arm (L=left/−u, R=right/+u in arm frame)

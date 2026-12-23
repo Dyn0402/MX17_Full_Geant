@@ -13,6 +13,8 @@
 #include "PhysicsList.hh"
 #include "ActionInitialization.hh"
 #include "SimConfig.hh"
+#include "GasProperties.hh"
+#include <sstream>
 
 #include <iostream>
 #include <string>
@@ -66,6 +68,8 @@ static void PrintUsage() {
               << "                   first N events (default 20) to <out>_traj[_t<tid>].csv\n"
               << "                   (event displays; use -t 1 + narrow --emin/--emax)\n"
               << "  --mass <MeV>     X17 mass (default: 16.8)\n"
+              << "  --gas-pressure-torr <p>   pressure of the chamber gas (default 760; n_TOF ambient 720.8)\n"
+              << "  --drift-gaps <D,B,A,C>    drift gap of each chamber [mm] (default 30; the mesh stays, the cathode moves)\n"
               << "  --mechanics <csv> place the passive n_TOF arm mechanics (wall plates, bar frames, brackets,\n"
               << "                   corner posts) from the CAD table, e.g. data/geometry/ntof_mechanics_g4.csv\n"
               << "  --x17-tau <ps>   X17 proper lifetime: the pair starts betagamma*c*tau*(-ln u)\n"
@@ -138,6 +142,15 @@ int main(int argc, char** argv) {
         else if (a == "-v")              config.verbose   = true;
         else if (a == "--mass"   && i+1<argc) config.x17Mass_MeV           = std::stod(argv[++i]);
         else if (a == "--x17-tau" && i+1<argc) config.x17Tau_ps            = std::stod(argv[++i]);
+        else if (a == "--gas-pressure-torr" && i+1<argc) gas::pressurePa = std::stod(argv[++i]) * 101325.0 / 760.0;
+        else if (a == "--drift-gaps" && i+1<argc) {      // D,B,A,C [mm]
+            std::stringstream ss(argv[++i]); std::string t; int k = 0;
+            while (std::getline(ss, t, ',')) {
+                if (k == 4) { std::cerr << "--drift-gaps: four values D,B,A,C\n"; return 1; }
+                config.mm_drift_gap_mm[k++] = std::stod(t);
+            }
+            if (k != 4) { std::cerr << "--drift-gaps: four values D,B,A,C\n"; return 1; }
+        }
         else if (a == "--mechanics" && i+1<argc) config.mechanicsFile       = argv[++i];
         else if (a == "--energy" && i+1<argc) config.transition_energy_MeV  = std::stod(argv[++i]);
         else if (a == "--ipc"    && i+1<argc) config.ipc_fraction            = std::stod(argv[++i]);

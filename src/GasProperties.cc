@@ -67,7 +67,7 @@ double ComponentDensity(const std::string& component) {
     // CO2 and CF4 at 1 atm; isobutane is ~2 % denser than ideal at 20 C, which
     // is <0.1 % on a mixture with 5 % of it.
     const double R = 8.314462618;  // J/(mol K)
-    return kPressurePa * FindComponent(component).molarMass * 1e-3 /
+    return pressurePa * FindComponent(component).molarMass * 1e-3 /
            (R * kTemperatureK) * 1e-3;  // kg/m3 -> g/cm3
 }
 
