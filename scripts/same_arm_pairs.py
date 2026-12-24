@@ -54,7 +54,23 @@ BR = ["eventID", "trackID", "parentID", "armID", "detType", "particle", "u", "v"
 MIN_STEPS = 3
 
 
-def reduce_file(fp: str, stem: str) -> None:
+def hit_blocks(tree, branches, events=None, from_decay=False, step_size="200 MB"):
+    """HitTree in chunks.  events = (first, last+1) reads only that eventID range (events are written in order).
+    from_decay (12B, --ion): times are counted from the first hit of each event, and nothing is lost to the prompt cut."""
+    if events is None and not from_decay:
+        yield from tree.iterate(branches, library="np", step_size=step_size)
+        return
+    ev = tree["eventID"].array(library="np")
+    assert (np.diff(ev) >= 0).all(), "HitTree is not ordered by event"
+    a, b = (0, len(ev)) if events is None else np.searchsorted(ev, events)
+    t = tree.arrays(branches, entry_start=int(a), entry_stop=int(b), library="np")
+    if from_decay and b > a:
+        new = np.r_[True, np.diff(t["eventID"]) != 0]
+        t["time"] = t["time"] - np.minimum.reduceat(t["time"], np.flatnonzero(new))[np.cumsum(new) - 1]
+    yield t
+
+
+def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     import pandas as pd
     import uproot
     C = Counter()
@@ -64,7 +80,7 @@ def reduce_file(fp: str, stem: str) -> None:
         conv = (f["ConvPairTree"].arrays(["eventID", "gamma_E", "gamma_trackID", "conv_vol"],
                                          library="np") if "ConvPairTree" in f else None)
         parts = []
-        for t in f["HitTree"].iterate(BR, library="np", step_size="200 MB"):
+        for t in hit_blocks(f["HitTree"], BR, events, from_decay):
             det = t["detType"].astype(str)
             prt = t["particle"].astype(str)
             keep = (t["time"] < TA.T_PROMPT_NS) & (prt != "neutron") & (prt != "gamma") & \
@@ -79,6 +95,9 @@ def reduce_file(fp: str, stem: str) -> None:
     H = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=BR)
     nE = np.zeros(E["emax"])
     nE[et["eventID"]] = et["neutron_E_eV"]
+    if events is not None:
+        E["eventID"] = E["eventID"][(E["eventID"] >= events[0]) & (E["eventID"] < events[1])]
+        E["nev"] = len(E["eventID"])
     C["N.sim"] = int(E["nev"])
     C["N.entering"] = int(E["ent"][E["eventID"]].sum())
     for k, name in enumerate(E["cat_names"]):
@@ -161,8 +180,17 @@ def main() -> int:
     r = sp.add_parser("reduce")
     r.add_argument("inp")
     r.add_argument("-o", "--out", required=True, help="output stem")
+    r.add_argument("--block", type=int, default=0, help="events per block; writes <out>_bNN per block (large files)")
+    r.add_argument("--from-decay", action="store_true", help="--ion samples: count times from the decay")
     a = ap.parse_args()
-    reduce_file(a.inp, a.out)
+    if not a.block:
+        reduce_file(a.inp, a.out, None, a.from_decay)
+        return 0
+    import uproot
+    with uproot.open(a.inp) as f:
+        n = int(f["EventTree"]["eventID"].array(library="np").max()) + 1
+    for k, e0 in enumerate(range(0, n, a.block)):
+        reduce_file(a.inp, f"{a.out}_b{k:02d}", (e0, min(e0 + a.block, n)), a.from_decay)
     return 0
 
 
