@@ -24,6 +24,8 @@ Row columns:
   u0, v0, w0, gx0, gy0, gz0, px0, py0, pz0, ke0   first gap step (local / global
                  position, global momentum direction, kinetic energy MeV)
   wall_eV, plas_eV   its own prompt deposit in this arm's SiPM wall / plastic
+  wall_bar_eV, plas_bar_eV   the largest bar sum of this arm's SiPM wall / plastic,
+                 all charged prompt deposits (compare these with a trigger edge)
   cap            capture category (thermal_accounting.capture_cat)
   ent            the primary entered the capsule envelope (gun r < 11.5 mm)
   trig_arms      bitmask of arms with a legacy trigger leg (prompt hits only)
@@ -111,6 +113,9 @@ def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     g["ok"] = np.where(g.chan < 20, g.edep >= TA.LEG_MIP * TA.MIP_S_EV, g.edep >= TA.LEG_MIP * TA.MIP_P_EV)
     g["is_p"] = g.chan >= 20
     a = g[g.ok].groupby(["eventID", "armID"]).is_p.agg(["any", "all"])
+    # largest bar sum of each arm, all charged prompt deposits: what a trigger edge sees (the track's own deposit misses the secondaries)
+    bw = g[~g.is_p].groupby(["eventID", "armID"]).edep.max().rename("wall_bar_eV")
+    bp = g[g.is_p].groupby(["eventID", "armID"]).edep.max().rename("plas_bar_eV")
     legs = a[a["any"] & ~a["all"]].reset_index()[["eventID", "armID"]]
     trig = legs.groupby("eventID").armID.agg(lambda s: int(sum(1 << int(x) for x in s)))
     C["trig.events"] = int(len(trig))
@@ -136,6 +141,8 @@ def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     sp = S[S.det != "PlasticScint"].groupby(key).edep.sum().rename("plas_eV")
     L = L.join(sw, on=key).join(sp, on=key)
     L[["wall_eV", "plas_eV"]] = L[["wall_eV", "plas_eV"]].fillna(0.0)
+    L = L.join(bw, on=key[:2]).join(bp, on=key[:2])
+    L[["wall_bar_eV", "plas_bar_eV"]] = L[["wall_bar_eV", "plas_bar_eV"]].fillna(0.0)
     # parent's creator, where the parent left any hit in a scored volume
     info = H.groupby(["eventID", "trackID"]).op.first()
     pk = pd.MultiIndex.from_arrays([L.eventID.to_numpy(), L.parentID.to_numpy()])
