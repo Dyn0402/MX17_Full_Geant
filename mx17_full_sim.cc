@@ -116,6 +116,8 @@ static void PrintUsage() {
               << "  --chamber <Mat:t_mm:r_mm> (CFRP:0.4:25)  --chamber-len <half_mm> (300)\n"
               << "  --flange <Mat:mm> (Al:5)  --dump <Mat:mm|none> (Ta:2)  --dump-dist <mm> (250)\n"
               << "  --spot-sigma <mm>    Gaussian beam spot for pair / gamma vertices (default 2)\n"
+              << "  --al-cascade      measured, energy-conserving 27Al(n,g) cascade instead of G4NeutronHP's\n"
+              << "  --ion Z:A         ion at rest at a --pair-vertex-lib point, decays (5:12 = 12B)\n"
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
               << "                   (event_type 3, inv_mass = Eγ).  An entry E1+E2+...:w is a\n"
@@ -296,6 +298,11 @@ int main(int argc, char** argv) {
         else if (a == "--dump-dist"   && i+1<argc) config.liDumpDist_mm  = std::stod(argv[++i]);
         else if (a == "--spot-sigma"  && i+1<argc) config.liSpotSigma_mm = std::stod(argv[++i]);
         else if (a == "--gamma-lines" && i+1<argc) config.gammaLines = argv[++i];
+        else if (a == "--al-cascade") config.alCascade = true;
+        else if (a == "--ion" && i+1<argc) {
+            const std::string s = argv[++i]; const auto c = s.find(':');
+            config.ionZ = std::stoi(s.substr(0, c)); config.ionA = std::stoi(s.substr(c + 1));
+        }
         else if (a[0] != '-') macroFile = a;
         else { std::cerr << "Unknown option: " << a << "\n"; PrintUsage(); return 1; }
     }
@@ -353,6 +360,8 @@ int main(int argc, char** argv) {
                   << ", " << config.neutronEmax_eV << "] eV\n"
                   << "  Flux     : " << config.neutronFluxFile << "\n"
                   << "  Profile  : " << config.neutronProfileFile << "\n";
+    else if (config.ionA > 0)
+        std::cout << "  Mode     : ion at rest Z=" << config.ionZ << " A=" << config.ionA << ", radioactive decay\n";
     else if (!config.gammaLines.empty())
         std::cout << "  Mode     : gamma lines " << config.gammaLines << "\n";
     else if (config.gammaSourceMode)
@@ -387,7 +396,7 @@ int main(int argc, char** argv) {
         std::max({config.biasNCaptureFactor, config.biasWallFactor, config.biasAirFactor,
                   config.biasThickFactor, config.biasCapsuleFactor, config.biasSlabFactor}),
         config.gammaCut_um,
-                                                      config.thermalScattering == 1));
+                                                      config.thermalScattering == 1, config.alCascade));
     runManager->SetUserInitialization(new ActionInitialization(config, detCon));
     runManager->Initialize();
 

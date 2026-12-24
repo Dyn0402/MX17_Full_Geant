@@ -21,6 +21,7 @@
 // where E_parent ≈ transition_energy (nuclear recoil is negligible for 4He).
 
 #include "X17PrimaryGenerator.hh"
+#include "G4IonTable.hh"
 #include "EventData.hh"
 
 #include "G4Event.hh"
@@ -79,6 +80,9 @@ void X17PrimaryGenerator::GeneratePrimaries(G4Event* event) {
     } else if (fConfig.neutronMode) {
         info->event_type   = 2;
         info->neutron_E_eV = GenerateNeutron(event);
+    } else if (fConfig.ionA > 0) {
+        info->event_type = 5;
+        GenerateIon(event);
     } else if (!fConfig.gammaLines.empty()) {
         info->event_type   = 3;
         info->inv_mass_MeV = GenerateGammaLines(event);
@@ -919,6 +923,16 @@ void ParseGammaLines(const SimConfig& cfg) {
     G4cout << G4endl;
 }
 }   // namespace
+
+void X17PrimaryGenerator::GenerateIon(G4Event* event) {
+    auto* ion = G4IonTable::GetIonTable()->GetIon(fConfig.ionZ, fConfig.ionA, 0.);
+    fGun->SetParticleDefinition(ion);
+    fGun->SetParticleCharge(0.);
+    fGun->SetParticlePosition(SampleHe3Vertex(fConfig));
+    fGun->SetParticleMomentumDirection(IsotropicDirection());
+    fGun->SetParticleEnergy(0.);
+    fGun->GeneratePrimaryVertex(event);
+}
 
 G4double X17PrimaryGenerator::GenerateGammaLines(G4Event* event) {
     std::call_once(gGammaLinesOnce, ParseGammaLines, std::cref(fConfig));

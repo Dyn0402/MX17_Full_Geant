@@ -189,6 +189,13 @@ struct SimConfig {
     // from the target region; does not need a capture library.
     std::string gammaLines;
 
+    // --al-cascade: energy-conserving 27Al(n,gamma) cascade from the measured primaries (AlCaptureCascade.hh)
+    // instead of G4NeutronHP's, which emits the 7.72 MeV gamma 2.5 times too often.  Default off.
+    bool alCascade = false;
+    // --ion Z:A: the primary is an ion at rest at a --pair-vertex-lib point, decayed by G4RadioactiveDecay (event_type 5).
+    // n_TOF: --ion 5:12 with CFRP vertices = the 12B of the flash (12C(n,p)), which makes the late triggers.
+    int ionZ = 0, ionA = 0;
+
     // Bare slab (--slab Mat:mm; V1 thermal-scattering check): a disk of radius
     // slabRadius_mm (default 50 mm) and the given thickness centred at the
     // origin, normal to the beam, in place of any target.  Materials as for the

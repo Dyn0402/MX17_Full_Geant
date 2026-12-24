@@ -15,11 +15,12 @@ public:
     // gammaCut_um overrides the gamma production-cut set in SetCuts (default 100 um).
     // thermalScattering registers G4ThermalNeutrons (S(α,β) for solids).
     explicit PhysicsList(double biasNCaptureFactor = 1.0, double gammaCut_um = 100.0,
-                         bool thermalScattering = false);
+                         bool thermalScattering = false, bool alCascade = false);
     ~PhysicsList() override = default;
     void ConstructProcess() override;   // + PAI in the gas region
     void SetCuts() override;
 
 private:
     double fGammaCut_um;
+    bool   fAlCascade;                  // measured 27Al(n,gamma) cascade (AlCaptureCascade.hh)
 };

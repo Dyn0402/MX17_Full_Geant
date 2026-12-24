@@ -4,6 +4,7 @@
 // Local u,v,w are computed from the arm's axis vectors stored in DetectorConstruction.
 
 #include "SteppingAction.hh"
+#include "AlCaptureCascade.hh"
 #include "EventAction.hh"
 #include "EventData.hh"
 #include "DetectorConstruction.hh"
@@ -97,6 +98,7 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
                     : step->GetPreStepPoint()->GetPhysicalVolume();
                 if (cpv) ed.capture_vol = cpv->GetLogicalVolume()->GetName();
                 ed.capture_proc = procName;
+                ed.al_primary_MeV = AlCaptureCascade::TakeLastPrimary();
                 G4ThreeVector cp = post->GetPosition();
                 ed.cap_x = cp.x() / mm;
                 ed.cap_y = cp.y() / mm;

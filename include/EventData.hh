@@ -69,6 +69,7 @@ struct EventData {
     double      first_x = 0.0, first_y = 0.0, first_z = 0.0;   // its position [mm]
     std::string capture_vol;                       // empty = escaped world
     std::string capture_proc;
+    double      al_primary_MeV = 0.0;               // --al-cascade: energy of the primary gamma of an Al capture (0 = other)
     double      cap_x = 0.0, cap_y = 0.0, cap_z = 0.0;   // position [mm]
     double      weight = 1.0;                       // track weight at terminal
                                                     // interaction (1/factor if
@@ -89,6 +90,7 @@ struct EventData {
         first_x = first_y = first_z = 0.0;
         capture_vol.clear();
         capture_proc.clear();
+        al_primary_MeV = 0.0;
         cap_x = cap_y = cap_z = 0.0;
         weight = 1.0;
     }

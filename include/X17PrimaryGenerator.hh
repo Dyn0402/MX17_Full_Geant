@@ -31,6 +31,7 @@ private:
     G4double GenerateIllNeutron(G4Event* event, long& nThrown); // PF1B/H113 beam, E_n [eV]
     G4double GenerateGammaSource(G4Event* event); // capture γ, returns Eγ [MeV]
     G4double GenerateCosmic(G4Event* event);      // cosmic μ±, returns p [GeV/c]
+    void     GenerateIon(G4Event* event);          // --ion, at rest, G4RadioactiveDecay
     G4double GenerateGammaLines(G4Event* event);  // --gamma-lines γ, returns Eγ [MeV]
 
     const SimConfig&          fConfig;

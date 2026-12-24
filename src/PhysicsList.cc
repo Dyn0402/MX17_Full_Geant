@@ -8,6 +8,7 @@
 //   - Ionization: G4ionIonisation tracks energy loss in gas steps
 
 #include "PhysicsList.hh"
+#include "AlCaptureCascade.hh"
 
 // Modular physics components
 #include "FTFP_BERT.hh"
@@ -32,8 +33,8 @@
 #include "DetectorConstruction.hh"   // kGasRegionName
 
 PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
-                         bool thermalScattering)
-    : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um) {
+                         bool thermalScattering, bool alCascade)
+    : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um), fAlCascade(alCascade) {
     SetVerboseLevel(0);
 
     // EM physics: option4 uses Livermore models below 100 keV for e-/gamma
@@ -94,6 +95,12 @@ PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
 
 void PhysicsList::ConstructProcess() {
     G4VModularPhysicsList::ConstructProcess();
+
+    if (fAlCascade) {
+        const int n = AlCaptureCascade::Install();
+        G4cout << "PhysicsList: --al-cascade: measured 27Al(n,gamma) cascade in " << n << " capture model(s)" << G4endl;
+        if (n != 1) G4Exception("PhysicsList", "AlCascade", FatalException, "expected exactly one neutron capture model below 20 MeV");
+    }
 
     // PAI ionisation in the counting gas (DetectorConstruction's GasRegion),
     // ported from MX17_Geant e17c72c.  option4's default energy-loss

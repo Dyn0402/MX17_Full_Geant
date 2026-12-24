@@ -48,6 +48,7 @@ struct RunAction::Impl {
     Double_t e_ep_px, e_ep_py, e_ep_pz;
     Double_t e_openingAngle;
     // Neutron mode (event_type = 2)
+    Double_t e_al_primary_MeV;             // --al-cascade: primary gamma of an Al capture, 0 = other
     Double_t e_neutron_E_eV;                // primary neutron energy [eV]
     Char_t   e_capture_vol[32];             // volume of terminal interaction ("" = escaped)
     Char_t   e_capture_proc[32];            // "nCapture" | "neutronInelastic" | ...
@@ -151,6 +152,7 @@ void RunAction::BeginOfRunAction(const G4Run*) {
     fImpl->evtTree->Branch("ep_pz",        &fImpl->e_ep_pz);
     fImpl->evtTree->Branch("openingAngle", &fImpl->e_openingAngle);
     fImpl->evtTree->Branch("neutron_E_eV", &fImpl->e_neutron_E_eV);
+    fImpl->evtTree->Branch("al_primary_MeV", &fImpl->e_al_primary_MeV);
     fImpl->evtTree->Branch("capture_vol",  fImpl->e_capture_vol,  "capture_vol[32]/C");
     fImpl->evtTree->Branch("capture_proc", fImpl->e_capture_proc, "capture_proc[32]/C");
     fImpl->evtTree->Branch("cap_x",        &fImpl->e_cap_x);     // mm
@@ -264,6 +266,7 @@ void RunAction::RecordEvent(const EventData& data) {
     fImpl->e_ep_px        = data.kin.ep_px; fImpl->e_ep_py = data.kin.ep_py; fImpl->e_ep_pz = data.kin.ep_pz;
     fImpl->e_openingAngle = data.kin.openingAngle_deg;
     fImpl->e_neutron_E_eV = data.neutron_E_eV;
+    fImpl->e_al_primary_MeV = data.al_primary_MeV;
     std::strncpy(fImpl->e_capture_vol, data.capture_vol.c_str(), 31);
     fImpl->e_capture_vol[31] = '\0';
     std::strncpy(fImpl->e_capture_proc, data.capture_proc.c_str(), 31);
