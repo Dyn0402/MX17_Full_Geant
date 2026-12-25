@@ -14,6 +14,16 @@
   axis per arm, so a frozen binary can be checked from its own log against the ledger.
 - The gas is still declared at 1 atm and 20 C; CERN ambient is ~0.95 atm (not decided, see the ledger audit).
 
+## Capsule at a measured position (`--capsule-pose`) — updated 2026-12-25 (dylan-MS-7C84)
+
+**Resume:** done. Used by nTof_x17 `rerun/ntof/pass2/capsule_pose/`; next use is a library at the measured pose (not decided).
+
+- `--capsule-pose x,y,z,dx/dy,dz/dy` moves and leans the 500 bar capsule (measured: `-12.2,-35,-5.7,-0.082,0.097`, beam `--beam-offset -6.2 -5.7`).
+  Without it the output is identical to the older binary (same seed, all trees). A `--pair-vertex-lib` is in world coordinates: make it for the pose
+  (`scripts/make_b12_vertex_lib.py --pose=… --beam-offset=…`; use `=` because the values start with a minus).
+- `--al-cascade` now works together with `--bias-*` (it looks inside the biasing wrapper).
+- `same_arm_pairs.py`: bar sums, `weight` for biased runs, and blocks for files with many hits (peak ~2–3 GB).
+
 ## B4C slab (July target) — updated 2026-10-20 (dylan-Yoga)
 
 **Resume:** Done; used by nTof_x17/ntof_b4c_target. Nothing pending here.
