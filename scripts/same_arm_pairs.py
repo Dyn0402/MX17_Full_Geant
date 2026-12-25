@@ -57,6 +57,10 @@ BR = ["eventID", "trackID", "parentID", "armID", "detType", "particle", "u", "v"
 MIN_STEPS = 3
 
 
+#: more hits than this are reduced in blocks of events (memory)
+MAX_HITS = int(os.environ.get("SAP_MAX_HITS", 2_000_000))
+
+
 def hit_blocks(tree, branches, events=None, from_decay=False, step_size="200 MB"):
     """HitTree in chunks.  events = (first, last+1) reads only that eventID range (events are written in order).
     from_decay (12B, --ion): times are counted from the first hit of each event, and nothing is lost to the prompt cut."""
@@ -195,7 +199,25 @@ def main() -> int:
     r.add_argument("--from-decay", action="store_true", help="--ion samples: count times from the decay")
     a = ap.parse_args()
     if not a.block:
-        reduce_file(a.inp, a.out, None, a.from_decay)
+        import uproot
+        with uproot.open(a.inp) as f:
+            hits, nev = f["HitTree"].num_entries, int(f["EventTree"]["eventID"].array(library="np").max()) + 1
+        nb = -(-hits // MAX_HITS)
+        if nb <= 1:
+            reduce_file(a.inp, a.out, None, a.from_decay)
+            return 0
+        # too many hits for one pass (--bias-* runs): blocks of events, joined into the same single output
+        import pandas as pd
+        step, parts, C = -(-nev // nb), [], Counter()
+        for k in range(nb):
+            stem = f"{a.out}.tmp{k}"
+            reduce_file(a.inp, stem, (k * step, min((k + 1) * step, nev)), a.from_decay)
+            parts.append(pd.read_parquet(stem + ".parquet"))
+            C.update(json.load(open(stem + ".json"))["C"])
+            os.remove(stem + ".parquet"); os.remove(stem + ".json")
+        pd.concat(parts, ignore_index=True).to_parquet(a.out + ".parquet", index=False)
+        with open(a.out + ".json", "w") as fo:
+            json.dump(dict(schema="mx17/same_arm_pairs/1", file=a.inp, C=dict(C)), fo, indent=1)
         return 0
     import uproot
     with uproot.open(a.inp) as f:
