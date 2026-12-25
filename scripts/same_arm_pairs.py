@@ -30,6 +30,7 @@ Row columns:
   ent            the primary entered the capsule envelope (gun r < 11.5 mm)
   trig_arms      bitmask of arms with a legacy trigger leg (prompt hits only)
   neutron_E_eV   primary energy
+  weight         event weight; only written for --bias-* runs
 
 Choices: PROMPT = hit time < 1e8 ns (28Al beta decays are removed; their
 gamma-less betas are kept only if prompt, i.e. never).  A lepton is "in the gap"
@@ -78,7 +79,7 @@ def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     C = Counter()
     with uproot.open(fp) as f:
         E = TA.event_table(f)
-        et = f["EventTree"].arrays(["eventID", "neutron_E_eV"], library="np")
+        et = f["EventTree"].arrays(["eventID", "neutron_E_eV", "weight"], library="np")
         conv = (f["ConvPairTree"].arrays(["eventID", "gamma_E", "gamma_trackID", "conv_vol"],
                                          library="np") if "ConvPairTree" in f else None)
         parts = []
@@ -97,6 +98,7 @@ def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     H = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=BR)
     nE = np.zeros(E["emax"])
     nE[et["eventID"]] = et["neutron_E_eV"]
+    wgt = np.zeros(len(nE)); wgt[et["eventID"]] = et["weight"]
     if events is not None:
         E["eventID"] = E["eventID"][(E["eventID"] >= events[0]) & (E["eventID"] < events[1])]
         E["nev"] = len(E["eventID"])
@@ -161,6 +163,8 @@ def reduce_file(fp: str, stem: str, events=None, from_decay=False) -> None:
     L["ent"] = E["ent"][ev]
     L["trig_arms"] = trig.reindex(ev).fillna(0).astype(int).to_numpy()
     L["neutron_E_eV"] = nE[ev]
+    if (wgt[wgt > 0] != 1).any():            # --bias-* runs only: 1/f for an enhanced capture
+        L["weight"] = wgt[ev]
     L = L.rename(columns={"eventID": "event", "armID": "arm", "trackID": "track",
                           "parentID": "parent", "prt": "particle", "u": "u0", "v": "v0",
                           "w": "w0", "gx": "gx0", "gy": "gy0", "gz": "gz0", "px": "px0",
