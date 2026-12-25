@@ -1,5 +1,6 @@
 // AlCaptureCascade.cc -- see the header.
 #include "AlCaptureCascade.hh"
+#include "G4BiasingProcessInterface.hh"
 #include "G4DynamicParticle.hh"
 #include "G4Fragment.hh"
 #include "G4Gamma.hh"
@@ -49,7 +50,9 @@ int AlCaptureCascade::Install() {
     int n = 0;
     auto* pl = G4Neutron::Neutron()->GetProcessManager()->GetProcessList();
     for (std::size_t i = 0; i < pl->size(); ++i) {
-        auto* p = dynamic_cast<G4HadronicProcess*>((*pl)[i]);
+        auto* q = (*pl)[i];
+        if (auto* b = dynamic_cast<G4BiasingProcessInterface*>(q)) q = b->GetWrappedProcess();   // --bias-*: capture is wrapped
+        auto* p = dynamic_cast<G4HadronicProcess*>(q);
         if (!p || p->GetProcessSubType() != 131) continue;                // 131 = fCapture
         for (auto*& model : p->GetHadronicInteractionList())
             if (model->GetMinEnergy() < 1. * eV && !dynamic_cast<AlCaptureCascade*>(model)) { model = new AlCaptureCascade(model); ++n; }

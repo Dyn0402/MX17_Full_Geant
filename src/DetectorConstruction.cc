@@ -492,7 +492,21 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     cfrpLV->SetVisAttributes(new G4VisAttributes(G4Color(0.15, 0.15, 0.15, 0.9)));
 
     // Place: CFRP in world, Al inside CFRP, gas inside Al
-    new G4PVPlacement(capRot, G4ThreeVector(), cfrpLV, "He3Cap_CFRP", worldLV, false, 0, true);
+    if (fConfig.CapsuleMoved()) {
+        // active transform: valve (+z local) to +y, then lean, then shift
+        const double* q = fConfig.capsulePose;
+        const G4ThreeVector up(0., 1., 0.), axis = G4ThreeVector(q[3], 1., q[4]).unit();
+        G4RotationMatrix R;
+        R.rotateX(-90.*deg);
+        if (axis.angle(up) > 0.) R.rotate(axis.angle(up), up.cross(axis));
+        new G4PVPlacement(G4Transform3D(R, G4ThreeVector(q[0], q[1], q[2]) * mm),
+                          cfrpLV, "He3Cap_CFRP", worldLV, false, 0, true);
+        const G4ThreeVector tip = R * G4ThreeVector(0., 0., -35.) + G4ThreeVector(q[0], q[1], q[2]);
+        const G4ThreeVector top = R * G4ThreeVector(0., 0., 51.) + G4ThreeVector(q[0], q[1], q[2]);
+        G4cout << "  --capsule-pose: tip at " << tip << " mm, valve at " << top << " mm" << G4endl;
+    } else {
+        new G4PVPlacement(capRot, G4ThreeVector(), cfrpLV, "He3Cap_CFRP", worldLV, false, 0, true);
+    }
     new G4PVPlacement(nullptr, G4ThreeVector(), alLV,  "He3Cap_Al",   cfrpLV,  false, 0, true);
     new G4PVPlacement(nullptr, G4ThreeVector(), he3LV, "He3Gas",      alLV,    false, 0, true);
 

@@ -29,6 +29,18 @@ struct SimConfig {
     // Empty = no mechanics (the default; every earlier result was made without them).
     std::string mechanicsFile;
 
+    // ── Capsule pose (--capsule-pose x,y,z,dx/dy,dz/dy) ──────────────────────
+    // World position [mm] of the capsule's own origin (the middle of its 40 mm
+    // cylinder) and the lean of its axis.  All zero = as drawn, and then the
+    // placement code is the old one.  Applies to the 500 bar capsule and to
+    // pair vertices sampled uniformly in its gas.  A --pair-vertex-lib is in
+    // world coordinates: make it for the same pose.
+    double capsulePose[5] = {0., 0., 0., 0., 0.};
+    bool   CapsuleMoved() const {
+        for (double v : capsulePose) if (v != 0.) return true;
+        return false;
+    }
+
     // IPC fraction: probability that a given pair event is IPC background (vs. X17 signal).
     // 0 = all X17, 1 = all IPC, 0.5 = equal statistics (recommended for building event pools).
     double ipc_fraction = 0.5;

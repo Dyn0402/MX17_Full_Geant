@@ -153,6 +153,14 @@ int main(int argc, char** argv) {
             }
             if (k != 4) { std::cerr << "--drift-gaps: four values D,B,A,C\n"; return 1; }
         }
+        else if (a == "--capsule-pose" && i+1<argc) {    // x,y,z [mm], dx/dy, dz/dy
+            std::stringstream ss(argv[++i]); std::string t; int k = 0;
+            while (std::getline(ss, t, ',')) {
+                if (k == 5) { std::cerr << "--capsule-pose: five values x,y,z,dx/dy,dz/dy\n"; return 1; }
+                config.capsulePose[k++] = std::stod(t);
+            }
+            if (k != 5) { std::cerr << "--capsule-pose: five values x,y,z,dx/dy,dz/dy\n"; return 1; }
+        }
         else if (a == "--mechanics" && i+1<argc) config.mechanicsFile       = argv[++i];
         else if (a == "--energy" && i+1<argc) config.transition_energy_MeV  = std::stod(argv[++i]);
         else if (a == "--ipc"    && i+1<argc) config.ipc_fraction            = std::stod(argv[++i]);

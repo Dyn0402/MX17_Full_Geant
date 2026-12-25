@@ -186,7 +186,14 @@ static G4ThreeVector SampleHe3Vertex(const SimConfig& cfg) {
         G4double absY = std::abs(y);
         G4double dCap = absY - Hl;
         if (absY <= Hl || r*r + dCap*dCap <= R*R) {
-            return G4ThreeVector(r * std::cos(phiV), y, r * std::sin(phiV));
+            G4ThreeVector v(r * std::cos(phiV), y, r * std::sin(phiV));
+            if (cfg.CapsuleMoved()) {       // the gas of a moved capsule
+                const double* q = cfg.capsulePose;
+                const G4ThreeVector up(0., 1., 0.), axis = G4ThreeVector(q[3], 1., q[4]).unit();
+                if (axis.angle(up) > 0.) v.rotate(axis.angle(up), up.cross(axis));
+                v += G4ThreeVector(q[0], q[1], q[2]) * mm;
+            }
+            return v;
         }
     }
 }
