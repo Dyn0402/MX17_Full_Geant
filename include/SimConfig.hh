@@ -204,6 +204,15 @@ struct SimConfig {
     // --al-cascade: energy-conserving 27Al(n,gamma) cascade from the measured primaries (AlCaptureCascade.hh)
     // instead of G4NeutronHP's, which emits the 7.72 MeV gamma 2.5 times too often.  Default off.
     bool alCascade = false;
+    // --pixe off|k|full: K X-rays after ionisation by electrons.  k = KXrayProcess (Z 13-30, no time cost), full = Geant4's PIXE
+    // (all shells, ~20 x slower, K rates equal within 10 %).  X-rays after photoabsorption are always on.
+    std::string pixe = "off";
+    // --fast-field <sigma.csv> <K_out> <K_caps>: with --neutron, no decays: write 12C(n,p)12B points to <out>_np.csv.  Every neutron step in
+    // carbon gives Poisson(K n_C L sigma(E)) points; K_caps applies inside the capsule.  Only neutrons above the threshold are followed.
+    double cfrpScale = 1.;                 // --cfrp-scale: density factor of the CAPSULE's CFRP wrap; shape unchanged, so 12B vertex lists stay valid (liquid vessel not scaled)
+    std::string fastFieldFile; double fastFieldK = 100., fastFieldKcaps = 5.;
+    // --skim <wall MeV>:<plastic MeV>: write only events in which some arm has a wall bar and a plastic bar above these deposits
+    double skimWall_MeV = 0., skimPlas_MeV = 0.;
     // --ion Z:A: the primary is an ion at rest at a --pair-vertex-lib point, decayed by G4RadioactiveDecay (event_type 5).
     // n_TOF: --ion 5:12 with CFRP vertices = the 12B of the flash (12C(n,p)), which makes the late triggers.
     int ionZ = 0, ionA = 0;

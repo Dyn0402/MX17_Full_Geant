@@ -9,6 +9,7 @@
 
 #include "PhysicsList.hh"
 #include "AlCaptureCascade.hh"
+#include "KXrayProcess.hh"
 
 // Modular physics components
 #include "FTFP_BERT.hh"
@@ -27,14 +28,15 @@
 #include "G4EmConfigurator.hh"
 #include "G4PAIModel.hh"
 #include "G4ParticleTable.hh"
+#include "G4ProcessManager.hh"
 #include "G4RegionStore.hh"
 #include "G4ProductionCuts.hh"
 
 #include "DetectorConstruction.hh"   // kGasRegionName
 
 PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
-                         bool thermalScattering, bool alCascade)
-    : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um), fAlCascade(alCascade) {
+                         bool thermalScattering, bool alCascade, const std::string& pixe)
+    : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um), fPixe(pixe), fAlCascade(alCascade) {
     SetVerboseLevel(0);
 
     // EM physics: option4 uses Livermore models below 100 keV for e-/gamma
@@ -91,10 +93,16 @@ PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
     emp->SetFluo(true);
     emp->SetAuger(true);
     emp->SetDeexcitationIgnoreCut(true);
+    emp->SetPixe(fPixe == "full");      // k: KXrayProcess, see ConstructProcess
 }
 
 void PhysicsList::ConstructProcess() {
     G4VModularPhysicsList::ConstructProcess();
+
+    if (fPixe != "off") G4cout << "PhysicsList: --pixe " << fPixe << G4endl;
+    if (fPixe == "k")
+        for (auto* p : {G4ParticleTable::GetParticleTable()->FindParticle("e-"), G4ParticleTable::GetParticleTable()->FindParticle("e+")})
+            p->GetProcessManager()->AddDiscreteProcess(new KXrayProcess());
 
     if (fAlCascade) {
         const int n = AlCaptureCascade::Install();

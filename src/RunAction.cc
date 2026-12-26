@@ -4,6 +4,15 @@
 //   EventTree — one entry per event (generated pair kinematics)
 // Merge files with: hadd merged.root x17_output_t*.root
 
+#include "G4LogicalVolume.hh"
+#include "G4VPhysicalVolume.hh"
+#include "G4Material.hh"
+#include "G4SystemOfUnits.hh"
+#include "G4TransportationManager.hh"
+#include "G4Navigator.hh"
+#include <functional>
+#include <fstream>
+#include <map>
 #include "RunAction.hh"
 #include "G4Run.hh"
 #include "G4Threading.hh"
@@ -13,6 +22,9 @@
 #include <iomanip>
 #include <sstream>
 #include <cstdio>
+#include <cmath>
+#include <algorithm>
+#include <fstream>
 
 #ifdef USE_ROOT
 #include "TFile.h"
@@ -88,8 +100,19 @@ RunAction::~RunAction() = default;
 
 // ─────────────────────────────────────────────────────────────────────────────
 void RunAction::BeginOfRunAction(const G4Run*) {
-    fTotalEvents = fTotalHits = 0;
+    fTotalEvents = fTotalHits = fKept = 0;
     if (fIsMaster) return;
+    if (!fConfig.fastFieldFile.empty()) {                       // <out>_carbon.csv: grams of carbon per logical volume (own material, all placements)
+        std::map<std::string, double> C;
+        std::function<void(const G4VPhysicalVolume*, double)> walk = [&](const G4VPhysicalVolume* pv, double n) {
+            auto* lv = pv->GetLogicalVolume(); auto* m = lv->GetMaterial(); n *= pv->GetMultiplicity(); double f = 0;
+            for (size_t i = 0; i < m->GetNumberOfElements(); ++i) if (m->GetElement(i)->GetZasInt() == 6) f += m->GetFractionVector()[i];
+            if (f > 0) C[lv->GetName()] += n * f * lv->GetMass(false, false) / g;
+            for (size_t i = 0; i < lv->GetNoDaughters(); ++i) walk(lv->GetDaughter(i), n);
+        };
+        walk(G4TransportationManager::GetTransportationManager()->GetNavigatorForTracking()->GetWorldVolume(), 1.);
+        std::ofstream o(fConfig.outFile + "_carbon.csv"); o << "volume,carbon_g\n"; for (auto& kv : C) o << kv.first << "," << kv.second << "\n";
+    }
 
     std::ostringstream ss;
     ss << fConfig.outFile;
@@ -227,6 +250,10 @@ void RunAction::EndOfRunAction(const G4Run* run) {
 
     // Worker threads print their own per-thread summary.
     // Master prints the G4Run total (which aggregates across all workers in MT).
+    if (!fIsMaster && fConfig.skimPlas_MeV > 0.) {
+        std::ofstream o(fConfig.outFile + "_skim.csv"); o << "events,kept\n" << fTotalEvents << ',' << fKept << '\n';
+        G4cout << "--skim: kept " << fKept << " of " << fTotalEvents << " events" << G4endl;
+    }
     if (!fIsMaster) {
 #ifdef USE_ROOT
         if (fTotalEvents > 0)
@@ -249,6 +276,20 @@ void RunAction::EndOfRunAction(const G4Run* run) {
 void RunAction::RecordEvent(const EventData& data) {
     ++fTotalEvents;
     fTotalHits += static_cast<long>(data.hits.size());
+
+    if (!fConfig.fastFieldFile.empty()) return;
+    if (fConfig.skimPlas_MeV > 0. || fConfig.skimWall_MeV > 0.) {      // --skim
+        double w[4][20] = {}, p[4][2] = {}; bool keep = false;
+        for (const auto& h : data.hits) {
+            const std::string d = h.detType;
+            if (d == "PlasticScint") w[h.armID][std::clamp((int)std::floor((h.u + 250.) / 25.), 0, 19)] += h.edep;
+            else if (d == "BackScintL" || d == "BackScintR") p[h.armID][d == "BackScintR"] += h.edep;
+        }
+        for (int a = 0; a < 4; ++a)
+            keep |= *std::max_element(w[a], w[a] + 20) >= fConfig.skimWall_MeV * 1e6 && std::max(p[a][0], p[a][1]) >= fConfig.skimPlas_MeV * 1e6;
+        if (!keep) return;
+        ++fKept;
+    }
 
 #ifdef USE_ROOT
     if (!fImpl->evtTree) return;

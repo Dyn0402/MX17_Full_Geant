@@ -117,6 +117,10 @@ static void PrintUsage() {
               << "  --flange <Mat:mm> (Al:5)  --dump <Mat:mm|none> (Ta:2)  --dump-dist <mm> (250)\n"
               << "  --spot-sigma <mm>    Gaussian beam spot for pair / gamma vertices (default 2)\n"
               << "  --al-cascade      measured, energy-conserving 27Al(n,g) cascade instead of G4NeutronHP's\n"
+              << "  --pixe off|k|full K X-rays after ionisation: k = own process (Z 13-30, no time cost), full = Geant4 PIXE\n"
+              << "  --cfrp-scale <f>  density factor of the capsule's CFRP wrap (default 1; shape and 12B vertex lists unchanged)\n"
+              << "  --skim <w>:<p>    write only events with a wall bar >= w MeV and a plastic bar >= p MeV in one arm\n"
+              << "  --fast-field <sigma.csv> <K> <K_caps>  with --neutron: 12C(n,p)12B points in all carbon -> <out>_np.csv\n"
               << "  --ion Z:A         ion at rest at a --pair-vertex-lib point, decays (5:12 = 12B)\n"
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
@@ -307,6 +311,18 @@ int main(int argc, char** argv) {
         else if (a == "--spot-sigma"  && i+1<argc) config.liSpotSigma_mm = std::stod(argv[++i]);
         else if (a == "--gamma-lines" && i+1<argc) config.gammaLines = argv[++i];
         else if (a == "--al-cascade") config.alCascade = true;
+        else if (a == "--pixe" && i+1<argc) {
+            config.pixe = argv[++i];
+            if (config.pixe != "off" && config.pixe != "k" && config.pixe != "full") { std::cerr << "--pixe must be off, k or full\n"; return 1; }
+        }
+        else if (a == "--fast-field" && i+3<argc) {
+            config.fastFieldFile = argv[++i]; config.fastFieldK = std::stod(argv[++i]); config.fastFieldKcaps = std::stod(argv[++i]);
+        }
+        else if (a == "--cfrp-scale" && i+1<argc) config.cfrpScale = std::stod(argv[++i]);
+        else if (a == "--skim" && i+1<argc) {
+            const std::string s = argv[++i]; const auto c = s.find(':');
+            config.skimWall_MeV = std::stod(s.substr(0, c)); config.skimPlas_MeV = std::stod(s.substr(c + 1));
+        }
         else if (a == "--ion" && i+1<argc) {
             const std::string s = argv[++i]; const auto c = s.find(':');
             config.ionZ = std::stoi(s.substr(0, c)); config.ionA = std::stoi(s.substr(c + 1));
@@ -330,6 +346,7 @@ int main(int argc, char** argv) {
               << "  Threads  : " << config.nThreads << "\n"
               << "  Al vessel: " << (config.disableAlCapsule ? "DISABLED (vacuum)" : "enabled") << "\n"
               << "  Gamma cut: " << config.gammaCut_um << " um\n"
+              << "  PIXE     : " << config.pixe << "\n"
               << "  Therm.sc.: " << (config.thermalScattering ? "on" : "off") << "\n";
     if (config.cellTarget)
         std::cout << "  Target   : 3He cell " << config.cellPressure_bar << " bar, L="
@@ -404,7 +421,7 @@ int main(int argc, char** argv) {
         std::max({config.biasNCaptureFactor, config.biasWallFactor, config.biasAirFactor,
                   config.biasThickFactor, config.biasCapsuleFactor, config.biasSlabFactor}),
         config.gammaCut_um,
-                                                      config.thermalScattering == 1, config.alCascade));
+                                                      config.thermalScattering == 1, config.alCascade, config.pixe));
     runManager->SetUserInitialization(new ActionInitialization(config, detCon));
     runManager->Initialize();
 

@@ -33,6 +33,8 @@ private:
     // event's convPairs.  Neutron mode only (Al capture-γ background).
     void RecordConvPair(const G4Step* step);
 
+    void FastField(const G4Step* step);     // --fast-field
+
     const SimConfig&                    fConfig;
     EventAction*                        fEventAction;
     const std::array<ArmAxes, 4>&       fArmAxes;

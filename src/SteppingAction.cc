@@ -23,6 +23,9 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include "G4Material.hh"
+#include "G4Poisson.hh"
+#include "Randomize.hh"
 
 // Volumes scored — any step with edep > 0 in these gets a HitData entry
 const std::map<std::string, bool> SteppingAction::kScoredVolumes = {
@@ -49,6 +52,12 @@ SteppingAction::SteppingAction(const SimConfig& cfg, EventAction* eventAction,
       fEventAction(eventAction), fArmAxes(armAxes) {}
 
 void SteppingAction::UserSteppingAction(const G4Step* step) {
+    if (!fConfig.fastFieldFile.empty()) { FastField(step); return; }
+    // --ion: where the ion was born (EventTree capture_vol = logical volume, capture_proc = "birth")
+    if (fConfig.ionA > 0 && step->GetTrack()->GetTrackID() == 1 && fEventAction->GetEventData().capture_vol.empty()) {
+        EventData& ed = fEventAction->GetEventData(); const auto* lv = step->GetTrack()->GetLogicalVolumeAtVertex();
+        ed.capture_vol = lv ? lv->GetName() : "OutOfWorld"; ed.capture_proc = "birth";
+    }
     // ── Trajectory dump for event displays (--trajdump) ──────────────────
     if (fConfig.trajDump) DumpTrajectoryStep(step);
 
@@ -189,6 +198,37 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
     h.oz = vpos.z() / mm;
 
     fEventAction->GetEventData().hits.push_back(h);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// --fast-field: points of 12C(n,p)12B along the neutron tracks (track-length estimator), no other particle is followed.
+void SteppingAction::FastField(const G4Step* step) {
+    static thread_local std::vector<double> E, S; static thread_local std::ofstream out; static thread_local std::vector<double> nC;
+    if (E.empty()) {
+        std::ifstream f(fConfig.fastFieldFile); std::string l; std::getline(f, l);
+        while (std::getline(f, l)) { const auto c = l.find(','); E.push_back(std::stod(l.substr(0, c))); S.push_back(std::stod(l.substr(c + 1))); }
+        if (E.size() < 2) G4Exception("SteppingAction", "FastField", FatalException, ("cannot read " + fConfig.fastFieldFile).c_str());
+        out.open(fConfig.outFile + "_np.csv"); out << "volume,arm,x_mm,y_mm,z_mm,E_MeV,scattered,weight\n";
+        for (const auto* m : *G4Material::GetMaterialTable()) {
+            double s = 0; for (size_t i = 0; i < m->GetNumberOfElements(); ++i) if (m->GetElement(i)->GetZasInt() == 6) s += m->GetVecNbOfAtomsPerVolume()[i];
+            nC.push_back(s);
+        }
+    }
+    G4Track* t = step->GetTrack(); const double e = step->GetPreStepPoint()->GetKineticEnergy() / MeV;
+    if (t->GetDefinition()->GetParticleName() != "neutron" || e < E.front()) { t->SetTrackStatus(fStopAndKill); return; }
+    const double n = nC[step->GetPreStepPoint()->GetMaterial()->GetIndex()]; if (n <= 0.) return;
+    const size_t i = std::min<size_t>(std::max<size_t>(std::upper_bound(E.begin(), E.end(), e) - E.begin(), 1), E.size() - 1);
+    const double s = e >= E.back() ? S.back() : S[i-1] + (S[i] - S[i-1]) * (e - E[i-1]) / (E[i] - E[i-1]);
+    const auto* pre = step->GetPreStepPoint(); const std::string vol = pre->GetPhysicalVolume()->GetLogicalVolume()->GetName();
+    const double K = vol == "He3Cap_CFRP" ? fConfig.fastFieldKcaps : fConfig.fastFieldK;
+    const int np = (int)G4Poisson(K * n * step->GetStepLength() * s * 1e-3 * barn); if (!np) return;
+    const G4ThreeVector a = pre->GetPosition(), d = step->GetPostStepPoint()->GetPosition() - a;
+    const bool sc = t->GetTrackID() != 1 || (t->GetMomentumDirection() - t->GetVertexMomentumDirection()).mag() > 1e-6;
+    for (int k = 0; k < np; ++k) {
+        const G4ThreeVector p = a + G4UniformRand() * d; int arm = -1;
+        if (std::max(std::abs(p.x()), std::abs(p.z())) > 200.) arm = std::abs(p.x()) > std::abs(p.z()) ? (p.x() > 0 ? 0 : 1) : (p.z() > 0 ? 2 : 3);
+        out << vol << ',' << arm << ',' << p.x()/mm << ',' << p.y()/mm << ',' << p.z()/mm << ',' << e << ',' << sc << ',' << 1./K << '\n';
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

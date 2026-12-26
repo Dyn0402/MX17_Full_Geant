@@ -487,8 +487,14 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.
     };
 
+    G4Material* wrapMat = GetMat("CFRP");
+    if (fConfig.cfrpScale != 1.) {
+        auto* m = new G4Material("CFRPWrapScaled", wrapMat->GetDensity() * fConfig.cfrpScale, 1);
+        m->AddMaterial(wrapMat, 1.); wrapMat = m;
+        G4cout << "  --cfrp-scale: capsule wrap density " << m->GetDensity() / (g/cm3) << " g/cm3" << G4endl;
+    }
     auto* cfrpSolid = new G4Polycone("He3Cap_CFRP", 0, 360.*deg, nAl, zVessel, riCFRP, roCFRP);
-    auto* cfrpLV    = new G4LogicalVolume(cfrpSolid, GetMat("CFRP"), "He3Cap_CFRP");
+    auto* cfrpLV    = new G4LogicalVolume(cfrpSolid, wrapMat, "He3Cap_CFRP");
     cfrpLV->SetVisAttributes(new G4VisAttributes(G4Color(0.15, 0.15, 0.15, 0.9)));
 
     // Place: CFRP in world, Al inside CFRP, gas inside Al

@@ -33,4 +33,5 @@ private:
 
     long fTotalEvents = 0;
     long fTotalHits   = 0;
+    long fKept        = 0;   // --skim
 };
