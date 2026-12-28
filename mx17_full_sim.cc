@@ -12,6 +12,7 @@
 #include "DetectorConstruction.hh"
 #include "PhysicsList.hh"
 #include "ActionInitialization.hh"
+#include "RoomScorer.hh"
 #include "SimConfig.hh"
 #include "GasProperties.hh"
 #include <sstream>
@@ -311,6 +312,24 @@ int main(int argc, char** argv) {
         else if (a == "--spot-sigma"  && i+1<argc) config.liSpotSigma_mm = std::stod(argv[++i]);
         else if (a == "--gamma-lines" && i+1<argc) config.gammaLines = argv[++i];
         else if (a == "--al-cascade") config.alCascade = true;
+        else if (a == "--slab-pos" && i+1<argc) { const std::string s = argv[++i]; if (std::sscanf(s.c_str(), "%lf,%lf,%lf", config.slabPos, config.slabPos+1, config.slabPos+2) != 3) { std::cerr << "--slab-pos x,y,z\n"; return 1; } }
+        else if (a == "--room"       && i+1<argc) config.roomFile  = argv[++i];
+        else if (a == "--room-drop"  && i+1<argc) config.roomDrop  = argv[++i];
+        else if (a == "--room-scale" && i+1<argc) config.roomScale = argv[++i];
+        else if (a == "--room-cable" && i+1<argc) config.roomCable = argv[++i];
+        else if (a == "--room-hyd"   && i+1<argc) config.roomHyd   = std::stod(argv[++i]);
+        else if (a == "--room-check" && i+1<argc) config.roomCheck = std::stoi(argv[++i]);
+        else if (a == "--room-log"   && i+1<argc) config.roomLog   = argv[++i];
+        else if (a == "--wrap-br-g" && i+1<argc) config.wrapBr_g = std::stod(argv[++i]);
+        else if (a == "--july" && i+1<argc) { config.july = true; if (std::sscanf(argv[++i], "%lf,%lf,%lf", &config.julyPl_cm, &config.julyLs_cm, &config.julyV_cm) != 3) { std::cerr << "--july a,b,c\n"; return 1; } }
+        else if (a == "--wrap-mm" && i+1<argc) { config.wrap_mm = std::stod(argv[++i]); if (config.wrap_mm < 0.1) { std::cerr << "--wrap-mm too small\n"; return 1; } }
+        else if (a == "--ts-h") config.tsHydrogen = true;
+        else if (a == "--score") config.score = true;
+        else if (a == "--tkill-ms"   && i+1<argc) config.tkill_ms  = std::stod(argv[++i]);
+        else if (a == "--gun-start-cm" && i+1<argc) config.gunStart_cm = std::stod(argv[++i]);
+        else if (a == "--halo-type"  && i+1<argc) { config.haloType = argv[++i]; if (config.haloType!="n"&&config.haloType!="g"&&config.haloType!="all") { std::cerr << "--halo-type n|g|all\n"; return 1; } }
+        else if (a == "--halo"       && i+1<argc) config.halo      = argv[++i];
+        else if (a == "--hadron"     && i+1<argc) config.hadron    = argv[++i];
         else if (a == "--pixe" && i+1<argc) {
             config.pixe = argv[++i];
             if (config.pixe != "off" && config.pixe != "k" && config.pixe != "full") { std::cerr << "--pixe must be off, k or full\n"; return 1; }
@@ -408,11 +427,12 @@ int main(int argc, char** argv) {
     }
     std::cout << "============================\n";
 
+    G4RunManager* runManager;
 #ifdef G4MULTITHREADED
-    auto* runManager = new G4MTRunManager;
-    runManager->SetNumberOfThreads(config.nThreads);
+    if (config.score) runManager = new G4RunManager;       // one thread: one output file
+    else { auto* mt = new G4MTRunManager; mt->SetNumberOfThreads(config.nThreads); runManager = mt; }
 #else
-    auto* runManager = new G4RunManager;
+    runManager = new G4RunManager;
 #endif
 
     auto* detCon = new DetectorConstruction(config);
@@ -421,8 +441,9 @@ int main(int argc, char** argv) {
         std::max({config.biasNCaptureFactor, config.biasWallFactor, config.biasAirFactor,
                   config.biasThickFactor, config.biasCapsuleFactor, config.biasSlabFactor}),
         config.gammaCut_um,
-                                                      config.thermalScattering == 1, config.alCascade, config.pixe));
-    runManager->SetUserInitialization(new ActionInitialization(config, detCon));
+                                                      config.thermalScattering == 1, config.alCascade, config.pixe, config.score, config.hadron));
+    if (config.score) runManager->SetUserInitialization(new RoomScorerInit(config, detCon));
+    else runManager->SetUserInitialization(new ActionInitialization(config, detCon));
     runManager->Initialize();
 
     G4UImanager* UI = G4UImanager::GetUIpointer();

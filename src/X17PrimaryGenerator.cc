@@ -561,7 +561,46 @@ void LoadBeamData(const SimConfig& cfg) {
 }   // namespace
 #endif  // USE_ROOT
 
+// --halo FILE.npy: phase-space table of role beamsim (48-byte records, w = particles per 7e12 p). Records inside
+// [--emin, --emax] eV and of --halo-type (n | g | all) are drawn with probability w; the azimuth is random (position
+// and direction turn together); the plane is moved to --gun-start-cm. The log prints the sum of w = particles per pulse.
+namespace {
+#pragma pack(push, 1)
+struct HaloRec { float x, y, h, ux, uy, uz, E, t, w; int32_t pdg, cls, idx; };
+#pragma pack(pop)
+std::vector<HaloRec> gHalo; std::vector<double> gHaloCdf; std::once_flag gHaloOnce;
+void LoadHalo(const SimConfig& c) {
+    std::ifstream f(c.halo, std::ios::binary); char mg[10] = {0}; f.read(mg, 10);
+    if (!f || std::string(mg + 1, 5) != "NUMPY" || mg[6] != 1) G4Exception("LoadHalo", "Halo001", FatalException, ("not a npy v1 file: " + c.halo).c_str());
+    const int hl = (unsigned char)mg[8] + 256 * (unsigned char)mg[9]; std::string hd(hl, ' '); f.read(&hd[0], hl);
+    if (hd.find("('x', '<f4'), ('y', '<f4'), ('h', '<f4'), ('ux', '<f4'), ('uy', '<f4'), ('uz', '<f4'), ('E', '<f4'), ('t', '<f4'), ('w', '<f4'), ('pdg', '<i4')") == std::string::npos)
+        G4Exception("LoadHalo", "Halo002", FatalException, ("unexpected columns: " + hd).c_str());
+    HaloRec r; double sum = 0, all = 0; size_t n = 0;
+    while (f.read(reinterpret_cast<char*>(&r), sizeof r)) { ++n; all += r.w;
+        if (!(r.w > 0) || !(r.uz > 0)) continue;
+        if (c.haloType == "n" && r.pdg != 2112) continue; if (c.haloType == "g" && r.pdg != 22) continue;
+        const double E = r.E * 1e6; if (E < c.neutronEmin_eV || E >= c.neutronEmax_eV) continue;
+        gHalo.push_back(r); gHaloCdf.push_back(sum += r.w); }
+    if (gHalo.empty()) G4Exception("LoadHalo", "Halo003", FatalException, "no record in the energy window");
+    G4cout << "HALO " << c.halo << " type " << c.haloType << " records " << n << " used " << gHalo.size() << " particles per pulse " << sum << " of " << all << G4endl;
+}
+}
+
+G4double X17PrimaryGenerator::GenerateHalo(G4Event* event) {
+    std::call_once(gHaloOnce, [&] { LoadHalo(fConfig); });
+    const size_t i = std::min<size_t>(std::upper_bound(gHaloCdf.begin(), gHaloCdf.end(), G4UniformRand() * gHaloCdf.back()) - gHaloCdf.begin(), gHalo.size() - 1);
+    const HaloRec& r = gHalo[i]; const double a = CLHEP::twopi * G4UniformRand(), c = std::cos(a), q = std::sin(a);
+    auto* d = G4ParticleTable::GetParticleTable()->FindParticle(r.pdg);
+    if (!d) G4Exception("GenerateHalo", "Halo004", FatalException, "unknown particle");
+    fGun->SetParticleDefinition(d);
+    fGun->SetParticlePosition(G4ThreeVector((c * r.x - q * r.y) * cm + fConfig.neutronBeamX_mm * mm, fConfig.gunStart_cm * cm, (q * r.x + c * r.y) * cm + fConfig.neutronBeamZ_mm * mm));
+    fGun->SetParticleMomentumDirection(G4ThreeVector(c * r.ux - q * r.uy, r.uz, q * r.ux + c * r.uy).unit());
+    fGun->SetParticleEnergy(r.E * MeV); fGun->SetParticleTime(std::max(0., r.t - 65.) * ns);   // t from the protons; the flash is 65 ns later
+    fGun->GeneratePrimaryVertex(event); return r.E * 1e6;
+}
+
 G4double X17PrimaryGenerator::GenerateNeutron(G4Event* event) {
+    if (!fConfig.halo.empty()) return GenerateHalo(event);
 #ifndef USE_ROOT
     G4Exception("X17PrimaryGenerator", "NeutronMode", FatalException,
                 "Neutron mode requires ROOT (USE_ROOT) to read the beam files");
@@ -601,9 +640,17 @@ G4double X17PrimaryGenerator::GenerateNeutron(G4Event* event) {
     const double ax = B.slope * x_mm + B.spread * G4RandGauss::shoot();
     const double az = B.slope * z_mm + B.spread * G4RandGauss::shoot();
 
-    const G4ThreeVector pos((x_mm + fConfig.neutronBeamX_mm) * mm,
+    G4ThreeVector pos((x_mm + fConfig.neutronBeamX_mm) * mm,
                             fConfig.neutronGunY_cm * cm,
                             (z_mm + fConfig.neutronBeamZ_mm) * mm);
+    if (fConfig.gunStart_cm < 1e8) {      // --gun-start-cm: trace the ray back to the start plane
+        const double dy = fConfig.gunStart_cm * cm - pos.y(); pos += G4ThreeVector(ax, 1., az) * dy;
+    }
+    // --score: the clock starts at the spallation target, 19.5 m below y = 0
+    if (fConfig.score) {
+        const double T = E_eV * eV, m = fNeutron->GetPDGMass(), b = std::sqrt(T * (T + 2 * m)) / (T + m);
+        fGun->SetParticleTime((19.5 * CLHEP::m + pos.y()) / (b * CLHEP::c_light));
+    }
 
     fGun->SetParticleDefinition(fNeutron);
     fGun->SetParticlePosition(pos);

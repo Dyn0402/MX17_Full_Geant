@@ -17,13 +17,14 @@ public:
     // thermalScattering registers G4ThermalNeutrons (S(α,β) for solids).
     explicit PhysicsList(double biasNCaptureFactor = 1.0, double gammaCut_um = 100.0,
                          bool thermalScattering = false, bool alCascade = false,
-                         const std::string& pixe = "off");
+                         const std::string& pixe = "off", bool score = false, const std::string& hadron = "FTFP_BERT");
     ~PhysicsList() override = default;
     void ConstructProcess() override;   // + PAI in the gas region
     void SetCuts() override;
 
 private:
     double fGammaCut_um;
+    bool fScore = false;                // --score: room study, no PAI, longer cuts
     std::string fPixe;                  // --pixe
     bool   fAlCascade;                  // measured 27Al(n,gamma) cascade (AlCaptureCascade.hh)
 };
