@@ -159,6 +159,10 @@ Pierfrancesco's CAD of the four arms, received on 10 Dec 2026. They are the inne
 wall plane, the bar frame of each wall plane, the corner brackets that hold the chambers, and four 55 x 55 mm corner
 posts, 783 mm long along the beam. In total that is 248 boxes and 40.6 kg of aluminium.
 
+- **Since 2026-12-28 the table has no rear aluminium sheet behind the SiPM bars** (`plate_out`, 2 mm, four boxes). It was removed from all
+  four walls before the July 2026 run (R. Mucciola; `nTof_x17/docs/SIPM_WALL_ALUMINIUM.md`). The table now has 244 boxes. The CAD state with the
+  sheets is `ntof_mechanics_g4_with_rear_sheet.csv`; it is right for the May 2026 wall only. Every sample made with `--mechanics` before
+  this date has the sheets. The numbers of boxes and the masses in this section include them.
 - The table is made by `lnl_x17/mechanics/ntof_mechanics.py`. Each part is a box in the world frame. The density of each
   box is scaled so that its mass is the CAD's mass. Parts missing from the CAD file (the outer plate and a side bar of
   the +X wall plane, three of the corner posts) were filled in by symmetry; the table marks them `filled`.
