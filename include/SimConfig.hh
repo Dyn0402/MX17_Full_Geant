@@ -226,6 +226,16 @@ struct SimConfig {
     // ---- the EAR2 room and its scoring (holistic3/room, 2026-12-27) ----
     double      wrap_mm   = 0.9;             // --wrap-mm: thickness of the capsule's CFRP wrap (0.9 = drawn)
     double      wrapBr_g = 0.;               // --wrap-br-g
+    // --pub-capsule: the build published in arXiv:2601.01168 p.3 (25 mm outside, 1.2 mm fibre, 0.5 mm Al): bore 21.6 mm, liner 22.6 mm.
+    // The drawn radii are scaled and the lengths kept (assumed).  Sets --wrap-mm 1.2 unless that option is given too.
+    bool        pubCapsule = false;
+    std::string wrapProfile;                 // --wrap-profile FILE: lines "z r" [mm], outer surface of the wrap (replaces --wrap-mm)
+    // --crossing <Emin MeV>[:cx,cy,cz[:hx,hy]]: 12B electrons above Emin from the --pair-vertex-lib points (births in the counters), in ALL
+    // directions.  Part of them is aimed at a rectangle 2hx x 2hy around (cx,cy,cz); EventTree.weight corrects for it (mean 1 per electron).
+    double      crossEmin_MeV = -1.;
+    double      crossC[3] = {0., 0., 0.}, crossH[2] = {300., 250.}, crossAimed = 0.7;
+    double      skimWall2_MeV = 0.;          // --skim2: a second arm needs a wall bar above this too
+    double      pairKill_mm = 0.;            // --pair-kill: stop what can no longer reach a chamber, and what passes |x|,|z| > this
     bool        july = false; double julyPl_cm = 12.7, julyLs_cm = 3., julyV_cm = -4.;   // --july plFront,lsFront,v [cm from the wall's back]: until 14 July the bars stood outside the liquid cells
     std::string roomFile;                    // --room FILE: table of export_room.py
     std::string roomDrop;                    // --room-drop tag,tag

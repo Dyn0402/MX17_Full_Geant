@@ -9,6 +9,7 @@
 // Carried on the G4Event so generator → EventAction communication is MT-safe.
 // (Raw pointers between user actions are fragile in Geant4 MT.)
 struct EventTypeInfo : public G4VUserEventInformation {
+    double weight = 1.;       // generator weight (--crossing), goes to EventTree.weight
     int    event_type    = 0;    // 0=X17, 1=IPC, -1=single, 2=neutron, 3=gamma-source
     double inv_mass_MeV  = 0.0;  // m_X17 or sampled Mee (modes 0/1); Eγ [MeV] (mode 3)
     double neutron_E_eV  = 0.0;  // primary neutron energy (mode 2)

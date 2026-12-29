@@ -31,6 +31,7 @@ void EventAction::EndOfEventAction(const G4Event* event) {
         fData.event_type   = info->event_type;
         fData.neutron_E_eV = info->neutron_E_eV;
         fData.n_thrown     = info->n_thrown;
+        if (info->event_type == 6) { fData.weight = info->weight; fData.kin.inv_mass_MeV = info->inv_mass_MeV; }   // --crossing: T in the inv_mass slot
         fData.prod_x       = info->prod_x;
         fData.prod_y       = info->prod_y;
         fData.prod_z       = info->prod_z;

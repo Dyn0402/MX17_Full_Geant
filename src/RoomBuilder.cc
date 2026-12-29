@@ -84,6 +84,7 @@ G4Material* Mat(const std::string& key, double rho, const SimConfig& cfg) {
     else if (key == "PE_B5") f = {{hP, .1351}, {el("C"), .8049}, {el("B"), .06}};           // n_TOF FLUKA (hall_g4)
     else if (key == "PE_Li") f = {{hP, .132142}, {el("Li"), .075}, {el("C"), .792857}};
     else if (key == "concrete") f = {{el("O"), .529}, {el("Si"), .337}, {hW, cfg.roomHyd}, {el("Na"), .016}, {el("Mg"), .002}, {el("Al"), .034}, {el("C"), .001}, {el("K"), .013}, {el("Ca"), .044}, {el("Fe"), .014}};
+    else if (key == "kapton") f = {{hP, .02636}, {el("C"), .69113}, {el("N"), .07327}, {el("O"), .20924}};   // windows of the beam pipe (not "plastic", which has three times the hydrogen)
     else if (key == "plastic") f = {{hP, .085}, {el("C"), .85}, {el("N"), .045}, {el("O"), .02}};     // ABS-like, guessed
     else if (key == "PLA") f = {{hP, .056}, {el("C"), .50}, {el("O"), .444}};
     else if (key == "mylar") base = nist->FindOrBuildMaterial("G4_MYLAR");

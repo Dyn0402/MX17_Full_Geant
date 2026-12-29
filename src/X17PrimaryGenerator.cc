@@ -80,6 +80,9 @@ void X17PrimaryGenerator::GeneratePrimaries(G4Event* event) {
     } else if (fConfig.neutronMode) {
         info->event_type   = 2;
         info->neutron_E_eV = GenerateNeutron(event);
+    } else if (fConfig.crossEmin_MeV >= 0.) {
+        info->event_type   = 6;
+        info->inv_mass_MeV = GenerateCrossing(event, info->weight);
     } else if (fConfig.ionA > 0) {
         info->event_type = 5;
         GenerateIon(event);
@@ -986,6 +989,29 @@ void X17PrimaryGenerator::GenerateIon(G4Event* event) {
     fGun->SetParticleMomentumDirection(IsotropicDirection());
     fGun->SetParticleEnergy(0.);
     fGun->GeneratePrimaryVertex(event);
+}
+
+// --crossing: isotropic electrons of the 12B ground-state branch (allowed shape, Q = 13.369 MeV, T > Emin).  A share crossAimed is drawn towards a
+// rectangle parallel to the chamber plane of the birth's arm, the rest isotropically; w = f_iso / f_mixture, so every direction is covered,
+// the mean of w is 1 and w <= 1/(1 - crossAimed).  Never aim all of them: electrons that scatter into the chambers are then missing.
+G4double X17PrimaryGenerator::GenerateCrossing(G4Event* event, double& weight) {
+    const auto& c = fConfig; const G4ThreeVector v = SampleHe3Vertex(c) / mm;
+    const int n = std::abs(v.z()) > std::abs(v.x()) ? 2 : 0, h = 2 - n;      // normal of the plane, horizontal axis in it
+    G4ThreeVector d;
+    if (G4UniformRand() < c.crossAimed) {
+        G4ThreeVector t(c.crossC[0], c.crossC[1], c.crossC[2]);
+        t[h] += c.crossH[0] * (2*G4UniformRand() - 1); t[1] += c.crossH[1] * (2*G4UniformRand() - 1); d = (t - v).unit();
+    } else d = IsotropicDirection();
+    double p = 0.;                                                            // density per sr of the aimed part
+    const double k = (c.crossC[n] - v[n]) / d[n];
+    if (k > 0. && std::abs(v[h] + k*d[h] - c.crossC[h]) <= c.crossH[0] && std::abs(v[1] + k*d[1] - c.crossC[1]) <= c.crossH[1])
+        p = k*k / std::abs(d[n]) / (4*c.crossH[0]*c.crossH[1]);
+    weight = 1. / (c.crossAimed * p * 4*CLHEP::pi + 1. - c.crossAimed);
+    const double Q = 13.369, me = 0.51099895, E0 = c.crossEmin_MeV; double T;
+    do T = E0 + (Q - E0)*G4UniformRand(); while (G4UniformRand()*2320. > std::sqrt(T*T + 2*T*me)*(T + me)*(Q - T)*(Q - T));
+    fGun->SetParticleDefinition(fElectron); fGun->SetParticlePosition(v*mm); fGun->SetParticleMomentumDirection(d); fGun->SetParticleEnergy(T*MeV);
+    fGun->GeneratePrimaryVertex(event);
+    return T;
 }
 
 G4double X17PrimaryGenerator::GenerateGammaLines(G4Event* event) {

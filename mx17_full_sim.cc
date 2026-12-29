@@ -122,6 +122,11 @@ static void PrintUsage() {
               << "  --cfrp-scale <f>  density factor of the capsule's CFRP wrap (default 1; shape and 12B vertex lists unchanged)\n"
               << "  --skim <w>:<p>    write only events with a wall bar >= w MeV and a plastic bar >= p MeV in one arm\n"
               << "  --fast-field <sigma.csv> <K> <K_caps>  with --neutron: 12C(n,p)12B points in all carbon -> <out>_np.csv\n"
+              << "  --skim2 <w>       with --skim: a second arm needs a wall bar >= w MeV too\n"
+              << "  --pair-kill <mm>  stop what can no longer reach a chamber or passes this distance (450: just behind the plastics)\n"
+              << "  --pub-capsule     capsule as published: 25 mm outside, 1.2 mm fibre, 0.5 mm Al\n"
+              << "  --wrap-profile <f> outer surface of the capsule's fibre, lines \"z r\" [mm]\n"
+              << "  --crossing <Emin>[:cx,cy,cz[:hx,hy]]  12B electrons from the --pair-vertex-lib points in all directions, EventTree.weight\n"
               << "  --ion Z:A         ion at rest at a --pair-vertex-lib point, decays (5:12 = 12B)\n"
               << "  --gamma-lines <E:w,E:w,...>\n"
               << "                   one isotropic γ per event from the pair vertices, line ∝ w\n"
@@ -135,6 +140,7 @@ static void PrintUsage() {
 
 int main(int argc, char** argv) {
     SimConfig config;
+    bool wrapGiven = false;
     config.seed = static_cast<long>(std::time(nullptr));
     std::string macroFile;
 
@@ -322,7 +328,7 @@ int main(int argc, char** argv) {
         else if (a == "--room-log"   && i+1<argc) config.roomLog   = argv[++i];
         else if (a == "--wrap-br-g" && i+1<argc) config.wrapBr_g = std::stod(argv[++i]);
         else if (a == "--july" && i+1<argc) { config.july = true; if (std::sscanf(argv[++i], "%lf,%lf,%lf", &config.julyPl_cm, &config.julyLs_cm, &config.julyV_cm) != 3) { std::cerr << "--july a,b,c\n"; return 1; } }
-        else if (a == "--wrap-mm" && i+1<argc) { config.wrap_mm = std::stod(argv[++i]); if (config.wrap_mm < 0.1) { std::cerr << "--wrap-mm too small\n"; return 1; } }
+        else if (a == "--wrap-mm" && i+1<argc) { wrapGiven = true; config.wrap_mm = std::stod(argv[++i]); if (config.wrap_mm < 0.1) { std::cerr << "--wrap-mm too small\n"; return 1; } }
         else if (a == "--ts-h") config.tsHydrogen = true;
         else if (a == "--score") config.score = true;
         else if (a == "--tkill-ms"   && i+1<argc) config.tkill_ms  = std::stod(argv[++i]);
@@ -338,6 +344,15 @@ int main(int argc, char** argv) {
             config.fastFieldFile = argv[++i]; config.fastFieldK = std::stod(argv[++i]); config.fastFieldKcaps = std::stod(argv[++i]);
         }
         else if (a == "--cfrp-scale" && i+1<argc) config.cfrpScale = std::stod(argv[++i]);
+        else if (a == "--pub-capsule") config.pubCapsule = true;
+        else if (a == "--wrap-profile" && i+1<argc) config.wrapProfile = argv[++i];
+        else if (a == "--skim2" && i+1<argc) config.skimWall2_MeV = std::stod(argv[++i]);
+        else if (a == "--pair-kill" && i+1<argc) config.pairKill_mm = std::stod(argv[++i]);
+        else if (a == "--crossing" && i+1<argc) {
+            const std::string s = argv[++i];
+            const int n = std::sscanf(s.c_str(), "%lf:%lf,%lf,%lf:%lf,%lf", &config.crossEmin_MeV, &config.crossC[0], &config.crossC[1], &config.crossC[2], &config.crossH[0], &config.crossH[1]);
+            if ((n != 1 && n != 4 && n != 6) || config.crossEmin_MeV < 0. || config.crossEmin_MeV > 13. || config.crossH[0] <= 0. || config.crossH[1] <= 0.) { std::cerr << "--crossing Emin[:cx,cy,cz[:hx,hy]]\n"; return 1; }
+        }
         else if (a == "--skim" && i+1<argc) {
             const std::string s = argv[++i]; const auto c = s.find(':');
             config.skimWall_MeV = std::stod(s.substr(0, c)); config.skimPlas_MeV = std::stod(s.substr(c + 1));
@@ -354,6 +369,8 @@ int main(int argc, char** argv) {
         config.thermalScattering = (config.illBeam || config.cellTarget || !config.slab.empty()) ? 1 : 0;
 
     CLHEP::HepRandom::setTheEngine(new CLHEP::RanecuEngine);
+    if (config.pubCapsule && !wrapGiven) config.wrap_mm = 1.2;
+    if (config.crossEmin_MeV >= 0. && config.pairVertexLibFile.empty()) { std::cerr << "--crossing needs --pair-vertex-lib\n"; return 1; }
     CLHEP::HepRandom::setTheSeed(config.seed);
 
     std::cout << "=== MX17 Full Simulation ===\n"

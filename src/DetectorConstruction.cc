@@ -442,7 +442,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.
     };
 
-    auto* he3Solid = new G4Polycone("He3Gas", 0, 360.*deg, nGas, zGas, riGas, roGas);
+    G4double rgP[nGas]; for (G4int i = 0; i < nGas; ++i) rgP[i] = fConfig.pubCapsule ? roGas[i]*1.08 : roGas[i];
+    auto* he3Solid = new G4Polycone("He3Gas", 0, 360.*deg, nGas, zGas, riGas, rgP);
     auto* he3LV    = new G4LogicalVolume(he3Solid, GetMat("He3Gas"), "He3Gas");
     fHe3GasLV = he3LV;   // remembered for the nCapture cross-section biasing
     he3LV->SetVisAttributes(new G4VisAttributes(G4Color(0.6, 0.9, 1.0, 0.4)));
@@ -477,7 +478,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4Material* matVessel = fConfig.disableAlCapsule
                                 ? nist->FindOrBuildMaterial("G4_Galactic")
                                 : matAl;
-    auto* alSolid = new G4Polycone("He3Cap_Al", 0, 360.*deg, nAl, zVessel, riAl, roAl);
+    G4double raP[nAl]; for (G4int i = 0; i < nAl; ++i) raP[i] = fConfig.pubCapsule ? roAl[i]*11.3/10.6 : roAl[i];
+    if (fConfig.pubCapsule) G4cout << "  --pub-capsule: bore " << 2*rgP[6]/mm << " mm, liner " << 2*raP[10]/mm << " mm" << G4endl;
+    auto* alSolid = new G4Polycone("He3Cap_Al", 0, 360.*deg, nAl, zVessel, riAl, raP);
     auto* alLV    = new G4LogicalVolume(alSolid, matVessel, "He3Cap_Al");
     fCapsuleAlLV  = alLV;   // --bias-capsule host
     alLV->SetVisAttributes(new G4VisAttributes(G4Color(0.7, 0.7, 0.7, 0.8)));
@@ -493,12 +496,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     };
     // --wrap-mm: another wrap thickness, same rule as drawn (radially over the Al, nothing added on the axis at the tip)
     G4double roWrap[nAl];
-    for (G4int i = 0; i < nAl; ++i) roWrap[i] = roCFRP[i] > 0. ? roCFRP[i] + (fConfig.wrap_mm - 0.9)*mm : 0.;
+    for (G4int i = 0; i < nAl; ++i) roWrap[i] = roCFRP[i] > 0. ? roCFRP[i] + (fConfig.wrap_mm - 0.9)*mm + (raP[i] - roAl[i]) : 0.;
     if (fConfig.wrap_mm != 0.9) G4cout << "  --wrap-mm: capsule wrap " << fConfig.wrap_mm << " mm, barrel diameter " << 2*roWrap[10]/mm << " mm" << G4endl;
-    static const G4double riCFRP[nAl] = {
-        0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,
-        0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.
-    };
 
     G4Material* wrapMat = GetMat("CFRP");
     if (fConfig.cfrpScale != 1.) {
@@ -506,14 +505,22 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         m->AddMaterial(wrapMat, 1.); wrapMat = m;
         G4cout << "  --cfrp-scale: capsule wrap density " << m->GetDensity() / (g/cm3) << " g/cm3" << G4endl;
     }
-    auto* wrapS0 = new G4Polycone("w0", 0, 360.*deg, nAl, zVessel, riCFRP, roWrap);
+    std::vector<G4double> wz(zVessel, zVessel + nAl), wr(roWrap, roWrap + nAl);
+    if (!fConfig.wrapProfile.empty()) {      // --wrap-profile: may extend beyond the liner
+        std::ifstream in(fConfig.wrapProfile); double a, b; wz.clear(); wr.clear();
+        while (in >> a >> b) { wz.push_back(a*mm); wr.push_back(b*mm); }
+        if (wz.size() < 3) G4Exception("DetectorConstruction", "wrapProfile", FatalException, ("cannot read " + fConfig.wrapProfile).c_str());
+        G4cout << "  --wrap-profile: " << wz.size() << " planes, z " << wz.front()/mm << " to " << wz.back()/mm << " mm" << G4endl;
+    }
+    const std::vector<G4double> wi(wz.size(), 0.);
+    auto* wrapS0 = new G4Polycone("w0", 0, 360.*deg, (G4int)wz.size(), wz.data(), wi.data(), wr.data());
     if (fConfig.wrapBr_g > 0.) {      // --wrap-br-g: this mass of bromine added to the wrap (ref3: 0.4 g, 0.3-0.6, if it is spread over the aluminium's length)
         const G4double V = wrapS0->GetCubicVolume() - alSolid->GetCubicVolume(), m0 = wrapMat->GetDensity() * V, mb = fConfig.wrapBr_g * g;
         auto* m = new G4Material("CFRPWrapBr", (m0 + mb) / V, 2); m->AddMaterial(wrapMat, m0 / (m0 + mb)); m->AddElement(G4NistManager::Instance()->FindOrBuildElement("Br"), mb / (m0 + mb)); wrapMat = m;
         G4cout << "  --wrap-br-g: wrap " << m0 / g << " g + bromine " << fConfig.wrapBr_g << " g" << G4endl;
     }
     G4cout << "  WRAP mass " << wrapMat->GetDensity() * (wrapS0->GetCubicVolume() - alSolid->GetCubicVolume()) / g << " g" << G4endl;
-    auto* cfrpSolid = new G4Polycone("He3Cap_CFRP", 0, 360.*deg, nAl, zVessel, riCFRP, roWrap);
+    auto* cfrpSolid = new G4Polycone("He3Cap_CFRP", 0, 360.*deg, (G4int)wz.size(), wz.data(), wi.data(), wr.data());
     auto* cfrpLV    = new G4LogicalVolume(cfrpSolid, wrapMat, "He3Cap_CFRP");
     cfrpLV->SetVisAttributes(new G4VisAttributes(G4Color(0.15, 0.15, 0.15, 0.9)));
 

@@ -287,6 +287,7 @@ void RunAction::RecordEvent(const EventData& data) {
         }
         for (int a = 0; a < 4; ++a)
             keep |= *std::max_element(w[a], w[a] + 20) >= fConfig.skimWall_MeV * 1e6 && std::max(p[a][0], p[a][1]) >= fConfig.skimPlas_MeV * 1e6;
+        if (fConfig.skimWall2_MeV > 0.) { int n = 0; for (int a = 0; a < 4; ++a) n += *std::max_element(w[a], w[a] + 20) >= fConfig.skimWall2_MeV * 1e6; keep &= n > 1; }
         if (!keep) return;
         ++fKept;
     }

@@ -58,6 +58,10 @@ void SteppingAction::UserSteppingAction(const G4Step* step) {
         EventData& ed = fEventAction->GetEventData(); const auto* lv = step->GetTrack()->GetLogicalVolumeAtVertex();
         ed.capture_vol = lv ? lv->GetName() : "OutOfWorld"; ed.capture_proc = "birth";
     }
+    if (fConfig.pairKill_mm > 0.) {      // --pair-kill
+        const G4ThreeVector q = step->GetPostStepPoint()->GetPosition(); const G4double m = std::max(std::abs(q.x()), std::abs(q.z())), y = std::abs(q.y());
+        if (m > fConfig.pairKill_mm || (y > 110. && m < 204. && y > 1.15*m)) { step->GetTrack()->SetTrackStatus(fStopAndKill); return; }
+    }
     // ── Trajectory dump for event displays (--trajdump) ──────────────────
     if (fConfig.trajDump) DumpTrajectoryStep(step);
 

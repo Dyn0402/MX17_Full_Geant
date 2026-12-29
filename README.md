@@ -251,6 +251,21 @@ tables for ²⁸Al / ¹³C / ²H baked in) from a capture-vertex library produce
 
 ---
 
+### Late and background electrons of n_TOF (since 2026-12-29)
+
+- `--crossing <Emin>[:cx,cy,cz[:hx,hy]] --pair-vertex-lib births.csv --pair-vertex-vol ""`: electrons of the ¹²B decay, born in the counters at the
+  points of the list, in **all** directions. 70 % are drawn towards a rectangle around (cx,cy,cz), and `EventTree.weight` corrects for this.
+  Sum the weights; the mean is 1 per electron above `Emin`, and no weight is above 3.3. `event_type` is 6 and `inv_mass` holds the kinetic energy.
+  **Never aim all electrons at the capsule.** 69 % of the crossing tracks at 20–200 mm from the axis come from electrons that start in another direction
+  and scatter (nTof_x17 `rerun/ntof/holistic5`). Births must be even in height; the lists are not in this repo.
+- `--skim2 <w>`, `--pair-kill <mm>`: keep only events with a second arm, and stop particles that can no longer reach a chamber. The second one is
+  for pairs from the capsule only, not for electrons born in the counters.
+- `--pub-capsule`, `--wrap-profile <file>`: capsule as published (arXiv:2601.01168: 25 mm outside, 1.2 mm fibre, 0.5 mm aluminium), and a measured
+  outer shape of the fibre.
+- `--room <table>`: the EAR2 room as extra parts. The tables come from n_TOF input and are not public. Tables made before 2026-12-29 have
+  "plastic" for the windows of the beam pipe, which contains three times too much hydrogen. Use the material `kapton`
+  (nTof_x17 `rerun/ntof/holistic6/tools/fix_pipe.py`).
+
 ## Building on lxplus
 
 ```bash
