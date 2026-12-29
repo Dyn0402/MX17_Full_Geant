@@ -222,6 +222,25 @@ struct SimConfig {
     // origin, normal to the beam, in place of any target.  Materials as for the
     // cell.  Also the July 2026 B4C target (--slab B4C:2.5).
     std::string slab;
+    double      slabPos[3] = {0., 0., 0.};   // --slab-pos x,y,z [mm]
+    // ---- the EAR2 room and its scoring (holistic3/room, 2026-12-27) ----
+    double      wrap_mm   = 0.9;             // --wrap-mm: thickness of the capsule's CFRP wrap (0.9 = drawn)
+    double      wrapBr_g = 0.;               // --wrap-br-g
+    bool        july = false; double julyPl_cm = 12.7, julyLs_cm = 3., julyV_cm = -4.;   // --july plFront,lsFront,v [cm from the wall's back]: until 14 July the bars stood outside the liquid cells
+    std::string roomFile;                    // --room FILE: table of export_room.py
+    std::string roomDrop;                    // --room-drop tag,tag
+    std::string roomScale;                   // --room-scale tag:factor,...  (density)
+    std::string roomCable = "lszh";          // --room-cable lszh|pvc
+    double      roomHyd   = 0.01;            // --room-hyd: hydrogen mass fraction of the concrete
+    int         roomCheck = 0;               // --room-check N: overlap test with N points per volume
+    std::string roomLog;                     // --room-log FILE
+    bool        tsHydrogen = false;          // --ts-h: bound hydrogen S(a,b)
+    bool        score     = false;           // --score: lean output of RoomScorer (<out>_clu.root, <out>_tally.csv), times since the flash
+    double      tkill_ms  = 100.;            // --tkill-ms: neutrons later than this are stopped (--score)
+    double      gunStart_cm = 1e9;           // --gun-start-cm: beam neutrons start on this plane, traced back from the profile plane
+    std::string haloType = "n";              // --halo-type n | g | all
+    std::string halo;                        // --halo FILE: second source, sampled from a phase-space table (see X17PrimaryGenerator)
+    std::string hadron = "FTFP_BERT";        // --hadron FTFP_BERT|QGSP_BIC|FTFP_INCLXX (all with HP)
     double      slabRadius_mm = 50.0;
 
     // Cross-section biasing (variance reduction for the rare ³He(n,γ) channel).

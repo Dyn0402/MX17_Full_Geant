@@ -34,6 +34,7 @@
 #include "G4Box.hh"
 #include "G4Tubs.hh"
 #include "G4Trd.hh"
+#include "RoomBuilder.hh"
 #include "G4Ellipsoid.hh"
 #include "G4Polycone.hh"
 #include "G4UnionSolid.hh"
@@ -65,7 +66,13 @@ DetectorConstruction::DetectorConstruction(const SimConfig& cfg)
 void DetectorConstruction::DefineMaterials() {
     G4NistManager* nist = G4NistManager::Instance();
 
-    G4Element* elH  = nist->FindOrBuildElement("H");
+    // --ts-h: Geant4 selects S(a,b) by element name; hydrogen bound in polymers behaves like that of polyethylene
+    G4Element* elH  = fConfig.tsHydrogen ? new G4Element("TS_H_of_Polyethylene", "H", 1., 1.00794*g/mole) : nist->FindOrBuildElement("H");
+    if (fConfig.tsHydrogen) {
+        auto* pvt = new G4Material("PVT_tsH", 1.032*g/cm3, 2);
+        pvt->AddElement(elH, 0.085); pvt->AddElement(nist->FindOrBuildElement("C"), 0.915);
+        fMats["PVT_tsH"] = pvt;
+    }
     G4Element* elC  = nist->FindOrBuildElement("C");
     G4Element* elN  = nist->FindOrBuildElement("N");
     G4Element* elO  = nist->FindOrBuildElement("O");
@@ -164,7 +171,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4Material* matCu     = nist->FindOrBuildMaterial("G4_Cu");
     G4Material* matSteel  = nist->FindOrBuildMaterial("G4_STAINLESS-STEEL");
     G4Material* matGas    = GetMat(fConfig.gas);
-    G4Material* matPlScint= nist->FindOrBuildMaterial("G4_PLASTIC_SC_VINYLTOLUENE");
+    G4Material* matPlScint= fConfig.tsHydrogen ? GetMat("PVT_tsH") : nist->FindOrBuildMaterial("G4_PLASTIC_SC_VINYLTOLUENE");
     G4Material* matBlkMylar = GetMat("BlackMylar");
 
     fMats["_Gas"] = matGas;
@@ -331,9 +338,9 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     G4double plasticWA[4], lsSlabFrontA[4];
     G4double stackDepth = 0.0;                                          // outermost extent
     for (int i = 0; i < 4; ++i) {
-        G4double pf = sipmBack + fConfig.gap_sipm_to_plastic_cm[i] * cm;
+        G4double pf = sipmBack + (fConfig.july ? fConfig.julyPl_cm : fConfig.gap_sipm_to_plastic_cm[i]) * cm;   // --july: bars outside the liquid cells
         plasticWA[i]    = pf + plasticEnvD / 2.0;                       // plastics centre depth
-        lsSlabFrontA[i] = sipmBack + fConfig.ls_front_from_sipm_back_cm[i] * cm;
+        lsSlabFrontA[i] = sipmBack + (fConfig.july ? fConfig.julyLs_cm : fConfig.ls_front_from_sipm_back_cm[i]) * cm;
         stackDepth = std::max({stackDepth, lsSlabFrontA[i] + 2*lsTo + hCap, pf + plasticEnvD});
     }
 
@@ -369,6 +376,8 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
             worldHalfY  = std::max(worldHalfY, (std::abs(b.c[1]) + b.h[1]) * mm + 5.0*cm);
         }
     }
+    if (fConfig.gunStart_cm < 1e8) worldHalfY = std::max(worldHalfY, std::abs(fConfig.gunStart_cm)*cm + 5.*cm);
+    if (!fConfig.roomFile.empty()) { worldHalfXZ = 640.*cm; worldHalfY = 720.*cm; }
     auto* worldBox = new G4Box("World", worldHalfXZ, worldHalfY, worldHalfXZ);
     auto* worldLV  = new G4LogicalVolume(worldBox, matAir, "World");
     fWorldLV = worldLV;
@@ -482,6 +491,10 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
           8.106*mm,   6.647*mm,   5.608*mm,   4.915*mm,   4.521*mm,
           4.400*mm,   4.400*mm,   4.400*mm,   4.400*mm
     };
+    // --wrap-mm: another wrap thickness, same rule as drawn (radially over the Al, nothing added on the axis at the tip)
+    G4double roWrap[nAl];
+    for (G4int i = 0; i < nAl; ++i) roWrap[i] = roCFRP[i] > 0. ? roCFRP[i] + (fConfig.wrap_mm - 0.9)*mm : 0.;
+    if (fConfig.wrap_mm != 0.9) G4cout << "  --wrap-mm: capsule wrap " << fConfig.wrap_mm << " mm, barrel diameter " << 2*roWrap[10]/mm << " mm" << G4endl;
     static const G4double riCFRP[nAl] = {
         0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,
         0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.,0.
@@ -493,7 +506,14 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         m->AddMaterial(wrapMat, 1.); wrapMat = m;
         G4cout << "  --cfrp-scale: capsule wrap density " << m->GetDensity() / (g/cm3) << " g/cm3" << G4endl;
     }
-    auto* cfrpSolid = new G4Polycone("He3Cap_CFRP", 0, 360.*deg, nAl, zVessel, riCFRP, roCFRP);
+    auto* wrapS0 = new G4Polycone("w0", 0, 360.*deg, nAl, zVessel, riCFRP, roWrap);
+    if (fConfig.wrapBr_g > 0.) {      // --wrap-br-g: this mass of bromine added to the wrap (ref3: 0.4 g, 0.3-0.6, if it is spread over the aluminium's length)
+        const G4double V = wrapS0->GetCubicVolume() - alSolid->GetCubicVolume(), m0 = wrapMat->GetDensity() * V, mb = fConfig.wrapBr_g * g;
+        auto* m = new G4Material("CFRPWrapBr", (m0 + mb) / V, 2); m->AddMaterial(wrapMat, m0 / (m0 + mb)); m->AddElement(G4NistManager::Instance()->FindOrBuildElement("Br"), mb / (m0 + mb)); wrapMat = m;
+        G4cout << "  --wrap-br-g: wrap " << m0 / g << " g + bromine " << fConfig.wrapBr_g << " g" << G4endl;
+    }
+    G4cout << "  WRAP mass " << wrapMat->GetDensity() * (wrapS0->GetCubicVolume() - alSolid->GetCubicVolume()) / g << " g" << G4endl;
+    auto* cfrpSolid = new G4Polycone("He3Cap_CFRP", 0, 360.*deg, nAl, zVessel, riCFRP, roWrap);
     auto* cfrpLV    = new G4LogicalVolume(cfrpSolid, wrapMat, "He3Cap_CFRP");
     cfrpLV->SetVisAttributes(new G4VisAttributes(G4Color(0.15, 0.15, 0.15, 0.9)));
 
@@ -718,7 +738,7 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
     }
 
     for (const auto& lvs : fGasLVs)
-        for (auto* lv : lvs) lv->SetUserLimits(new G4UserLimits(100.*um));
+        for (auto* lv : lvs) lv->SetUserLimits(new G4UserLimits(fConfig.score ? (std::getenv("ROOM_STEP") ? std::atof(std::getenv("ROOM_STEP")) : 2.)*mm : 100.*um));
 
     // ── SiPM read-out window: which of the 20 bars are instrumented ───────────
     // Bars are centered on the STRUCTURE (u = 0).  The MM sits at local −u
@@ -808,11 +828,11 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
         // 3) Plastics — two wrapped bars side-by-side, centred on the MM;
         //    per-arm front distance (measured 2026-07-17).
         if (bigPl) {
-            place(bscOutLLV, armFront, 0.0, plasticWA[arm], "BackTapeL");
+            place(bscOutLLV, armFront, 0.0, plasticWA[arm], "BackTapeL", fConfig.july ? fConfig.julyV_cm * cm : 0.);
         } else {
             G4double uOff = bscTape_hu + tBscSh + bsc_gap / 2.0;
-            place(bscOutLLV, armFront, -uOff, plasticWA[arm], "BackTapeL");
-            place(bscOutRLV, armFront, +uOff, plasticWA[arm], "BackTapeR");
+            place(bscOutLLV, armFront, -uOff, plasticWA[arm], "BackTapeL", fConfig.july ? fConfig.julyV_cm * cm : 0.);
+            place(bscOutRLV, armFront, +uOff, plasticWA[arm], "BackTapeR", fConfig.july ? fConfig.julyV_cm * cm : 0.);
         }
 
         // 4) LS vessel — surveyed 2026-07-17/18: flat slab front face at the
@@ -865,11 +885,13 @@ G4VPhysicalVolume* DetectorConstruction::Construct() {
             for (auto* lv : lvs) if (lv) region->AddRootLogicalVolume(lv);
     }
     if (!mech.empty()) BuildMechanics(worldLV, mech);
+    if (!fConfig.roomFile.empty()) room::Build(worldLV, fConfig);
     return worldPV;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 void DetectorConstruction::ConstructSDandField() {
+    if (fConfig.score) return;     // RoomScorer does the scoring
     auto RegisterSD = [&](G4LogicalVolume* lv, const std::string& sdName) {
         if (!lv) return;
         auto* sd = new SensitiveDetector(sdName, sdName + "Hits",
@@ -1216,7 +1238,7 @@ void DetectorConstruction::BuildSlab(G4LogicalVolume* worldLV) {
     const G4double r = fConfig.slabRadius_mm * mm;
     auto* lv = new G4LogicalVolume(new G4Tubs("Slab", 0, r, t/2, 0, twopi),
                                    CellMat(sl.first), "Slab");
-    new G4PVPlacement(rot, G4ThreeVector(), lv, "Slab", worldLV, false, 0, true);
+    new G4PVPlacement(rot, G4ThreeVector(fConfig.slabPos[0]*mm, fConfig.slabPos[1]*mm, fConfig.slabPos[2]*mm), lv, "Slab", worldLV, false, 0, true);
     fSlabLV = lv;
     G4cout << "\n=== X17 Full-Experiment Geometry ===" << G4endl;
     G4cout << "  Target       : SLAB " << sl.first << " " << t/mm << " mm, Ø"

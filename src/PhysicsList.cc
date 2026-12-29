@@ -20,6 +20,10 @@
 #include "G4HadronElasticPhysicsHP.hh"
 #include "G4HadronPhysicsFTFP_BERT_HP.hh"
 #include "G4DecayPhysics.hh"
+#include "G4HadronPhysicsQGSP_BIC_HP.hh"
+#include "G4HadronPhysicsINCLXX.hh"
+#include "G4StoppingPhysics.hh"
+#include "G4IonPhysics.hh"
 #include "G4GenericBiasingPhysics.hh"
 #include "G4ThermalNeutrons.hh"
 #include "G4SystemOfUnits.hh"
@@ -35,8 +39,8 @@
 #include "DetectorConstruction.hh"   // kGasRegionName
 
 PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
-                         bool thermalScattering, bool alCascade, const std::string& pixe)
-    : G4VModularPhysicsList(), fGammaCut_um(gammaCut_um), fPixe(pixe), fAlCascade(alCascade) {
+                         bool thermalScattering, bool alCascade, const std::string& pixe, bool score, const std::string& hadron)
+    : G4VModularPhysicsList(), fScore(score), fGammaCut_um(gammaCut_um), fPixe(pixe), fAlCascade(alCascade) {
     SetVerboseLevel(0);
 
     // EM physics: option4 uses Livermore models below 100 keV for e-/gamma
@@ -57,7 +61,11 @@ PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
     if (thermalScattering) RegisterPhysics(new G4ThermalNeutrons(0));
 
     // Hadronic inelastic with HP neutrons
-    RegisterPhysics(new G4HadronPhysicsFTFP_BERT_HP(0));
+    if (hadron == "FTFP_BERT") RegisterPhysics(new G4HadronPhysicsFTFP_BERT_HP(0));
+    else if (hadron == "QGSP_BIC") RegisterPhysics(new G4HadronPhysicsQGSP_BIC_HP(0));
+    else if (hadron == "FTFP_INCLXX") RegisterPhysics(new G4HadronPhysicsINCLXX("hInelastic FTFP_INCLXX_HP", true, true, true));
+    else G4Exception("PhysicsList", "hadron", FatalException, "unknown --hadron");
+    if (score) { RegisterPhysics(new G4StoppingPhysics(0)); RegisterPhysics(new G4IonPhysics(0)); }
 
     // Decay
     RegisterPhysics(new G4DecayPhysics(0));
@@ -90,9 +98,9 @@ PhysicsList::PhysicsList(double biasNCaptureFactor, double gammaCut_um,
     // IgnoreCut matters most: the 0.1 mm gamma range cut is ~5-10 keV in
     // copper, so without it the Cu-K line (8.05 keV) can sit under threshold.
     auto* emp = G4EmParameters::Instance();
-    emp->SetFluo(true);
-    emp->SetAuger(true);
-    emp->SetDeexcitationIgnoreCut(true);
+    emp->SetFluo(!fScore);
+    emp->SetAuger(!fScore);
+    emp->SetDeexcitationIgnoreCut(!fScore);
     emp->SetPixe(fPixe == "full");      // k: KXrayProcess, see ConstructProcess
 }
 
@@ -120,6 +128,7 @@ void PhysicsList::ConstructProcess() {
     // G4EmParameters::AddPAIModel is a silent no-op with this list (the
     // activator tests IsIonisationProcess() before PreparePhysicsTable has
     // set it).  Lower limits follow G4EmModelActivator::ActivatePAI.
+    if (fScore) return;
     if (!G4RegionStore::GetInstance()->GetRegion(kGasRegionName, false)) return;
     auto* conf = G4LossTableManager::Instance()->EmConfigurator();
     auto* table = G4ParticleTable::GetParticleTable();
@@ -136,6 +145,12 @@ void PhysicsList::ConstructProcess() {
 }
 
 void PhysicsList::SetCuts() {
+    if (fScore) {      // 0.1 mm in the set-up (0.05 mm for e- would add nothing above 0.1 MeV), 2 mm in the hall
+        SetCutValue(1.0 * mm, "proton"); const double ec = std::getenv("ROOM_ECUT") ? std::atof(std::getenv("ROOM_ECUT")) : 0.1; for (const char* p : {"e-", "e+", "gamma"}) SetCutValue(ec * mm, p);
+        if (auto* r = G4RegionStore::GetInstance()->GetRegion("RoomRegion", false)) { auto* c = new G4ProductionCuts(); c->SetProductionCut(2.0 * mm); r->SetProductionCuts(c); }
+        if (auto* r = G4RegionStore::GetInstance()->GetRegion(kGasRegionName, false)) { auto* c = new G4ProductionCuts(); c->SetProductionCut(1.0 * mm); r->SetProductionCuts(c); }
+        return;
+    }
     // Default range cuts -- 1 mm is G4 default
     // For gas detectors at low pressure we want to be more careful:
     // - Electrons: short range cut to capture delta rays in gas
