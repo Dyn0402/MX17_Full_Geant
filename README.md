@@ -266,6 +266,12 @@ tables for ²⁸Al / ¹³C / ²H baked in) from a capture-vertex library produce
   "plastic" for the windows of the beam pipe, which contains three times too much hydrogen. Use the material `kapton`
   (nTof_x17 `rerun/ntof/holistic6/tools/fix_pipe.py`).
 
+### Axes and height of the EAR2 beam profile (2026-12-30)
+
+The tables `data/ear2_profile_*` are in the axes of n_TOF's FLUKA geometry. The EAR2 hall is turned by 141.84° against them (to be confirmed by n_TOF).
+Use `--beam-turn 141.84` together with the table of 19.65 m, the height of the capsule. Never correct only one of the two: they partly cancel
+(nTof_x17 `rerun/ntof/holistic6`). Without the option the old behaviour is kept.
+
 ## Building on lxplus
 
 ```bash

@@ -559,7 +559,8 @@ void LoadBeamData(const SimConfig& cfg) {
            << cfg.neutronEmin_eV << ", " << cfg.neutronEmax_eV << "] eV"
            << (lethargic ? " (phase-4 lethargy flux)" : "") << ", "
            << gBeam.bands.size() << " 2D profile bands; beam centre ("
-           << cfg.neutronBeamX_mm << ", " << cfg.neutronBeamZ_mm << ") mm" << G4endl;
+           << cfg.neutronBeamX_mm << ", " << cfg.neutronBeamZ_mm << ") mm, "
+           << (cfg.beamTurn_deg >= 0. ? "profile turned into the hall by " + std::to_string(cfg.beamTurn_deg) + " deg" : std::string("profile axes NOT turned (--beam-turn 141.84 for EAR2)")) << G4endl;
 }
 }   // namespace
 #endif  // USE_ROOT
@@ -636,8 +637,12 @@ G4double X17PrimaryGenerator::GenerateNeutron(G4Event* event) {
     size_t cell = static_cast<size_t>(cit - B.cdf.begin());
     if (cell >= B.cdf.size()) cell = B.cdf.size() - 1;
     const size_t ix = cell / nz, iz = cell % nz;
-    const double x_mm = gBeam.xEdges[ix] + G4UniformRand() * (gBeam.xEdges[ix + 1] - gBeam.xEdges[ix]);
-    const double z_mm = gBeam.zEdges[iz] + G4UniformRand() * (gBeam.zEdges[iz + 1] - gBeam.zEdges[iz]);
+    double x_mm = gBeam.xEdges[ix] + G4UniformRand() * (gBeam.xEdges[ix + 1] - gBeam.xEdges[ix]);
+    double z_mm = gBeam.zEdges[iz] + G4UniformRand() * (gBeam.zEdges[iz + 1] - gBeam.zEdges[iz]);
+    if (fConfig.beamTurn_deg >= 0.) {      // --beam-turn
+        const double a = fConfig.beamTurn_deg * CLHEP::deg, s = std::sin(a), k = std::cos(a), x0 = x_mm, z0 = z_mm;
+        x_mm = -(x0 * s + z0 * k); z_mm = x0 * k - z0 * s;
+    }
 
     // ── direction: the collimated cone plus the local spread ────────────
     const double ax = B.slope * x_mm + B.spread * G4RandGauss::shoot();

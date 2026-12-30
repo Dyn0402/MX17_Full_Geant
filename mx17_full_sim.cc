@@ -40,6 +40,7 @@ static void PrintUsage() {
               << "                   Neutron-beam mode: EAR2 flux + 2D beam profile table\n"
               << "                   (data/ear2_profile_*.root; lamda2DvsEn is refused)\n"
               << "  --beam-offset <x_mm> <z_mm>  Neutron beam axis offset from the origin\n"
+              << "  --beam-turn <deg> turn the profile from n_TOF's FLUKA axes into the hall (EAR2: 141.84); default: not turned\n"
               << "  --gun-y-cm <y>   Neutron gun plane (default -20; = profile table height)\n"
               << "                   (data/fluxEAR2-Ph3_in_different_units.root,\n"
               << "                    data/lamda2DvsEn_EAR2.root)\n"
@@ -212,6 +213,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-al")                     config.disableAlCapsule  = true;
         else if (a == "--gamma-cut-um" && i+1<argc)  config.gammaCut_um       = std::stod(argv[++i]);
         else if (a == "--emin" && i+1<argc) config.neutronEmin_eV = std::stod(argv[++i]);
+        else if (a == "--beam-turn" && i+1<argc) { config.beamTurn_deg = std::stod(argv[++i]); if (config.beamTurn_deg < 0. || config.beamTurn_deg >= 360.) { std::cerr << "--beam-turn 0..360\n"; return 1; } }
         else if (a == "--beam-offset" && i+2<argc) {
             config.neutronBeamX_mm = std::stod(argv[++i]);
             config.neutronBeamZ_mm = std::stod(argv[++i]);

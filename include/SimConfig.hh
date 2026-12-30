@@ -84,6 +84,9 @@ struct SimConfig {
     bool        neutronMode    = false;
     std::string neutronFluxFile;     // Final_evaluated_flux_Phase4_EAR2.root (or the Ph3 file)
     std::string neutronProfileFile;  // ear2_profile_*.root (nTof_x17/ear2_beam); NOT lamda2DvsEn
+    // --beam-turn deg: the profile table is in the axes of n_TOF's FLUKA geometry (z along the EAR1 beam).  The EAR2 hall is turned by 141.84 deg against
+    // them (to be confirmed by n_TOF): our x (north, arm D) = -(x sin a + z cos a), our z (east, arm A) = x cos a - z sin a.  Unset (-1) = table axes used as ours, as before.
+    double      beamTurn_deg = -1.;
     double      neutronBeamX_mm = 0.0;    // beam-axis offset from the world origin (--beam-offset)
     double      neutronBeamZ_mm = 0.0;
     double      neutronEmin_eV = 1e-3;    // sampling window
